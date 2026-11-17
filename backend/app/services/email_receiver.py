@@ -27,6 +27,10 @@ class EmailReceiver:
         self.reply_domain = settings.EMAIL_REPLY_DOMAIN
         self.reply_secret = settings.EMAIL_REPLY_SECRET
 
+    def is_configured(self) -> bool:
+        """未配置收信邮箱时，邮件回复通道整体视为关闭。"""
+        return bool(self.username and self.password)
+
     def connect(self) -> imaplib.IMAP4_SSL:
         """Connect to IMAP server"""
         if not self.username or not self.password:
@@ -38,6 +42,10 @@ class EmailReceiver:
     def fetch_new_emails(self, folder: str = "INBOX") -> List[Dict]:
         """Fetch unseen emails and mark them as seen"""
         emails = []
+        if not self.is_configured():
+            # 未配置不是故障：安静返回，避免每次轮询都打报错堆栈
+            logger.debug("[EmailReceiver] IMAP not configured, skip fetching")
+            return emails
         try:
             conn = self.connect()
             conn.select(folder)

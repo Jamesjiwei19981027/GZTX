@@ -551,12 +551,16 @@ def create_scheduler():
     from app.services.axis_audit_jobs import process_pending_audits
     scheduler.add_job(process_pending_audits, 'interval', seconds=5,
         id='process_pending_audits', max_instances=1, coalesce=True)
-    scheduler.add_job(
-        check_new_emails,
-        "interval",
-        seconds=settings.EMAIL_CHECK_INTERVAL,
-        id="check_new_emails",
-    )
+    if settings.IMAP_USER and settings.IMAP_PASSWORD:
+        scheduler.add_job(
+            check_new_emails,
+            "interval",
+            seconds=settings.EMAIL_CHECK_INTERVAL,
+            id="check_new_emails",
+        )
+    else:
+        # 未配置收信邮箱 = 邮件回复通道关闭，不再每 5 分钟空跑一次
+        print("[EmailCheck] IMAP_USER / IMAP_PASSWORD 未配置，邮件回复通道关闭，不注册收信任务")
     scheduler.add_job(check_reminders, "interval", seconds=60, id="check_reminders")
     scheduler.add_job(drain_notify_jobs, "interval", seconds=20, id="drain_notify_jobs")
     scheduler.add_job(
