@@ -5,7 +5,7 @@ import path from 'node:path'
 const ENV = (process.env.AUDIT_CRED_FILE || 'C:/Users/11580/AppData/Local/Temp/claude/0ea118bfe5784990/63b0b73d-66cc-42ca-9829-633749930870/scratchpad/audit/credentials.env')
 export const STATE_FILE = path.join(process.cwd(), 'e2e/real/D-mobile-web/_state.json')
 export const COMPANY = 1
-export const MAILPIT = 'http://127.0.0.1:8025'
+export const MAILPIT = (process.env.AUDIT_MAIL_URL || 'http://127.0.0.1:8025')
 
 export function creds() {
   const o: Record<string, string> = {}

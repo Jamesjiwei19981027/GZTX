@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const B = 'http://127.0.0.1:8097/api/v1';
+export const B = (process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:8097') + '/api/v1';
 const dir = path.join(process.cwd(), 'e2e/real/C-progress-report');
 export const PASS = 'CAudit-Pass-2026!';
 export const state = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));

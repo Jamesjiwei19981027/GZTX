@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { COMPANY_ID, LLM_BASELINE, RUN, SMTP_BASELINE, adminSession, api, seedSession, trackErrors, waitMail } from './helpers';
+import { COMPANY_ID, LLM_BASELINE, RUN, SMTP_BASELINE, adminSession, creds, api, seedSession, trackErrors, waitMail } from './helpers';
 
 /**
  * 设置页「企业管理」五个区块（超管）。重点：写到公司级、读得回、真的生效。
@@ -85,7 +85,7 @@ test('企业管理 · 通知渠道：公司发信配置写到公司级、读得�
   await page.getByRole('button', { name: '发送测试邮件' }).click();
   expect((await test).status()).toBe(200);
   await expect(page.getByText('测试邮件已成功发出')).toBeVisible();
-  const mail = await waitMail(request, 'auditadmin@audit.test', { subject: /公司 SMTP 测试/, sinceMs: since });
+  const mail = await waitMail(request, creds().email, { subject: /企业邮件发送测试|公司 SMTP 测试/, sinceMs: since });
   expect(mail.summary.From.Address).toBe(newFrom);
 
   // 7) 带密码保存（填 any-pass）也成功，且依然是公司级
@@ -110,7 +110,7 @@ test('企业管理 · 通知渠道：真正发验证码的地方读的就是公�
   const newFrom = `a-sys-${RUN}@audit.test`;
   await api(request, token, 'put', `/companies/${COMPANY_ID}/smtp`, { ...SMTP_BASELINE, smtp_from: newFrom });
   const since = Date.now();
-  const r = await (await import('./helpers')).retry429(() => request.post('http://127.0.0.1:8097/api/v1/auth/send-code', { data: { channel: 'email', target: st.user.email, purpose: 'login' } }));
+  const r = await (await import('./helpers')).retry429(() => request.post((process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:8097') + '/api/v1/auth/send-code', { data: { channel: 'email', target: st.user.email, purpose: 'login' } }));
   expect(r.status()).toBe(200);
   const mail = await waitMail(request, st.user.email, { subject: /验证码/, sinceMs: since });
   expect(mail.summary.From.Address, '系统验证码邮件应使用公司级发信配置').toBe(newFrom);

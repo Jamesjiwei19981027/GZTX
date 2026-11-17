@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BASE, COMPANY_ID, RUN, adminSession, api, codeFrom, patchState, readState, retry429, seedSession, trackErrors, waitMail } from './helpers';
+import { BASE, COMPANY_ID, RUN, adminSession, creds, api, codeFrom, patchState, readState, retry429, seedSession, trackErrors, waitMail } from './helpers';
 
 /**
  * 邀请制注册全链路（真后端、不打桩）：
@@ -39,7 +39,9 @@ test('团队页：超管选中项目后发邀请，拿到邀请链接（取消 /
   await opt.click();
   await expect(page.locator('header').getByRole('button', { name: new RegExp(projectName) })).toBeVisible();
   // 成员列表：项目创建者（auditadmin）在列表中
-  await expect(page.getByText('auditadmin').first()).toBeVisible();
+  // 成员卡片显示昵称，没有昵称时显示账号
+  const me = (await api(request, admin.token, 'get', '/users/me')).data;
+  await expect(page.getByText(me.nickname || me.full_name || me.username || creds().user).first()).toBeVisible();
   await expect(page.getByText(/共 \d+ 人/)).toBeVisible();
 
   // 取消按钮

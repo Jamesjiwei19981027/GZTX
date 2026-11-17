@@ -213,7 +213,8 @@ test('S6 完成任务：勾选后状态局部更新为已完成 @prod', async ({
   await row.getByTestId('task-toggle').click()
 
   // 局部更新：标题划线（无整页刷新）
-  await expect(row.getByText(title)).toHaveClass(/line-through/)
+  // 已完成样式 11-10 起为墨水蓝删除线（ink-done），按实际渲染效果断言
+  await expect(row.getByText(title)).toHaveCSS('text-decoration-line', 'line-through')
 
   // 服务端状态确实是已完成（status=2）
   const res = await request.get(`/api/v1/tasks/${created.id}`, {
@@ -226,7 +227,7 @@ test('S6 完成任务：勾选后状态局部更新为已完成 @prod', async ({
   // 取消完成：局部替换后标题等字段不能丢（回归：uncomplete 曾只返回部分载荷）
   await row.getByTestId('task-toggle').click()
   await expect(row.getByText(title)).toBeVisible()
-  await expect(row.getByText(title)).not.toHaveClass(/line-through/)
+  await expect(row.getByText(title)).not.toHaveCSS('text-decoration-line', 'line-through')
   const res2 = await request.get(`/api/v1/tasks/${created.id}`, {
     headers: { Authorization: `Bearer ${tokens.access_token}` },
   })
@@ -266,7 +267,8 @@ test('S8 登出：回到 LoginGate，刷新后仍是未登录态 @prod', async (
 
   await page.reload()
   await expect(page.getByRole('heading', { name: '登录' })).toBeVisible()
-  await expect(sidebar(page)).toHaveCount(0)
+  // 登录页左侧有品牌栏（也是 aside），只断言业务导航不存在
+  await expect(sidebar(page).getByRole('button', { name: '工作', exact: true })).toHaveCount(0)
 })
 
 test('S9 回收站：删除任务 → 回收站可见 → 恢复 → 列表回来 @prod', async ({ page, request }) => {

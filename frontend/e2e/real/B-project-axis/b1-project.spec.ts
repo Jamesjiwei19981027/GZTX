@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { apiLogin, bootPage, api, sharedMember, stamp, allProjects } from './_h'
+import { apiLogin, bootPage, api, sharedMember, stamp, allProjects, creds } from './_h'
 
 test.use({ actionTimeout: 15_000, viewport: { width: 1440, height: 900 } })
 test.setTimeout(120_000)
@@ -36,7 +36,9 @@ test('B1 项目：新建(团队页)、切换(顶栏+人轴)、成员邀请邮件
   await page.getByRole('button', { name: new RegExp(`B-项目另一个${t}`) }).click()
   await expect(page.locator('header, nav').getByText(`B-项目另一个${t}`).first()).toBeVisible()
   // 团队页成员列表跟随项目：另一个项目只有 PM 自己
-  await expect(page.getByText('auditadmin').first()).toBeVisible()
+  // 成员卡片显示昵称，没有昵称时显示账号
+  const me = (await api(request, h, 'get', '/users/me')).data
+  await expect(page.getByText(me.nickname || me.full_name || me.username || creds().AUDIT_ADMIN_USER).first()).toBeVisible()
 
   // 邀请成员（团队页 邀请 → 邮件）
   const inviteMail = `b-inv-${t}@audit.example.com`
@@ -49,7 +51,7 @@ test('B1 项目：新建(团队页)、切换(顶栏+人轴)、成员邀请邮件
   // 生效：邮件进 mailpit
   let got = 0
   for (let i = 0; i < 12 && !got; i++) {
-    const j = await (await request.get('http://127.0.0.1:8025/api/v1/search?query=' + encodeURIComponent('to:' + inviteMail))).json()
+    const j = await (await request.get((process.env.AUDIT_MAIL_URL || 'http://127.0.0.1:8025') + '/api/v1/search?query=' + encodeURIComponent('to:' + inviteMail))).json()
     got = j.messages?.length || 0
     if (!got) await page.waitForTimeout(500)
   }

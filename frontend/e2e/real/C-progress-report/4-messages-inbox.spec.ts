@@ -96,7 +96,10 @@ test('4.5 私信：新建私聊(选 PM) → 发送 → PM 在自己的会话里�
   await page.getByRole('button', { name: '新建私聊' }).click();
   await page.screenshot({ path: 'e2e/real/C-progress-report/shot-dm.png' });
   const created = page.waitForResponse(r => /\/conversations$/.test(r.url()) && r.request().method() === 'POST');
-  await page.getByRole('button', { name: /^auditadmin|auditadmin/ }).first().click({ timeout: 15000 });
+  // 选人列表显示昵称或账号；按当前环境的 PM 取名
+  const pm = (await api('GET', '/users/me', undefined, (await tokensFor(ADMIN)).access)).j.data;
+  const pmName = pm.nickname || pm.full_name || pm.username;
+  await page.getByRole('button', { name: pmName }).first().click({ timeout: 15000 });
   console.log('创建私聊', (await created).status());
   const text = `C-私信${TS}`;
   await page.getByPlaceholder('输入消息…').fill(text);

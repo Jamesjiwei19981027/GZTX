@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const dir = path.dirname(fileURLToPath(import.meta.url));
-const B = 'http://127.0.0.1:8097/api/v1', M = 'http://127.0.0.1:8025/api/v1';
+const B = (process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:8097') + '/api/v1', M = (process.env.AUDIT_MAIL_URL || 'http://127.0.0.1:8025') + '/api/v1';
 const envTxt = fs.readFileSync((process.env.AUDIT_CRED_FILE || 'C:/Users/11580/AppData/Local/Temp/claude/0ea118bfe5784990/63b0b73d-66cc-42ca-9829-633749930870/scratchpad/audit/credentials.env'), 'utf8');
 const env = Object.fromEntries(envTxt.split(/\r?\n/).filter(l => l.includes('=')).map(l => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '')]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));

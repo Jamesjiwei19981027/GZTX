@@ -48,11 +48,11 @@ export async function api(request: APIRequestContext, h: any, method: 'get'|'pos
 
 export async function mailCode(request: APIRequestContext, to: string): Promise<string> {
   for (let i = 0; i < 20; i++) {
-    const r = await request.get('http://127.0.0.1:8025/api/v1/search?query=' + encodeURIComponent('to:' + to))
+    const r = await request.get((process.env.AUDIT_MAIL_URL || 'http://127.0.0.1:8025') + '/api/v1/search?query=' + encodeURIComponent('to:' + to))
     const j = await r.json()
     if (j.messages?.length) {
       const id = j.messages[0].ID
-      const m = await (await request.get('http://127.0.0.1:8025/api/v1/message/' + id)).json()
+      const m = await (await request.get((process.env.AUDIT_MAIL_URL || 'http://127.0.0.1:8025') + '/api/v1/message/' + id)).json()
       const mm = (m.Text || '').match(/(?<!\d)(\d{6})(?!\d)/)
       if (mm) return mm[1]
     }

@@ -1,0 +1,55 @@
+# 预发布（staging）覆盖文件：与 docker-compose.prod.yml 叠加，用于上线门禁 G6–G9
+# （回滚演练、冒烟、Playwright、48 小时试运行）。不修改 prod 本身。
+#
+# 与正式内测环境（gztx-beta，8088）完全隔离：独立项目名、数据卷、端口。
+# 密钥文件放在仓库之外的 GZTX_SECRETS_DIR 目录：
+#   staging.env      环境变量（格式同 .env.beta.example）
+#   igrok.env        可选：部署级 AI 模型配置（没有就去掉下面对应行）
+#   mp.crt / mp.key  mailpit 的 STARTTLS 证书（自签即可）
+#
+# 启动（PowerShell）：
+#   $env:GZTX_SECRETS_DIR = "C:/Users/<你>/.gztx-secrets"
+#   docker compose -p gztx-staging -f docker-compose.prod.yml -f docker-compose.staging.yml `
+#     --env-file "$env:GZTX_SECRETS_DIR/staging/staging.env" up -d --build
+#
+# 访问：http://<本机局域网IP>:8098；邮件（验证码、邀请）全部进 mailpit：http://127.0.0.1:8026
+
+x-staging-env: &staging-env
+  env_file: !override
+    - ${GZTX_SECRETS_DIR:?请设置 GZTX_SECRETS_DIR}/staging/staging.env
+    - ${GZTX_SECRETS_DIR}/igrok.env
+
+services:
+  migrate:
+    <<: *staging-env
+
+  backend:
+    <<: *staging-env
+    volumes:
+      - ./backend/scripts:/app/scripts:ro
+
+  scheduler:
+    <<: *staging-env
+
+  extractor:
+    <<: *staging-env
+
+  nginx:
+    ports: !override
+      - "8098:80"
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    restart: unless-stopped
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+      MP_SMTP_TLS_CERT: /certs/mp.crt
+      MP_SMTP_TLS_KEY: /certs/mp.key
+    volumes:
+      - ${GZTX_SECRETS_DIR}/staging/mp.crt:/certs/mp.crt:ro
+      - ${GZTX_SECRETS_DIR}/staging/mp.key:/certs/mp.key:ro
+    ports:
+      - "127.0.0.1:8026:8025"
+    networks:
+      - worktodo-network

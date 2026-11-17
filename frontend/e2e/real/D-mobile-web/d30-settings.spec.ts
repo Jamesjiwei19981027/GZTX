@@ -91,7 +91,7 @@ test('D30-5 我的 > 通知与免打扰 > 测试邮件发送：点后提示成�
   let got = false
   for (let i = 0; i < 12 && !got; i++) {
     const j = await (await request.get(`${MAILPIT}/api/v1/search?query=${encodeURIComponent('to:' + st.member.email)}`)).json()
-    got = (j.messages || []).some((x: any) => new Date(x.Created).getTime() >= t0 && /^WorkTodo - /.test(x.Subject))
+    got = (j.messages || []).some((x: any) => new Date(x.Created).getTime() >= t0 && /^(WorkTodo|烂笔头) - /.test(x.Subject))
     if (!got) await page.waitForTimeout(700)
   }
   expect(got, 'mailpit 应收到“通知测试”邮件').toBe(true)
