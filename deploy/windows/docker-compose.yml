@@ -1,0 +1,235 @@
+# 烂笔头 测试部署编排（离线镜像版，版本 __VERSION__）
+# 由一键安装脚本 install.ps1 使用；手动操作见《部署说明.md》。
+# 镜像已在 images\ 离线包中，不需要联网拉取。
+# 生产编排：Postgres + 后端 + 静态前端 + nginx
+# 用法: cp .env.example .env  # 填密钥后
+#       docker compose -f docker-compose.prod.yml up -d --build
+# migrate 服务会在 backend/scheduler 启动前自动执行 alembic upgrade head。
+
+
+services:
+  # Run schema migrations exactly once before application processes start.
+  # A failed migration keeps backend and scheduler from serving partial schema.
+  migrate:
+    image: lanbitou/backend:__VERSION__
+    pull_policy: never
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - .env
+      - path: igrok.env
+        required: false
+    environment:
+      - DEBUG=false
+      - AUTO_CREATE_SCHEMA=false
+      - DATABASE_URL=${DATABASE_URL:?set DATABASE_URL}
+      - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY}
+      - LICENSE_VERIFY_MODE=${LICENSE_VERIFY_MODE:-ed25519}
+      - LICENSE_PUBLIC_KEY=${LICENSE_PUBLIC_KEY:?set LICENSE_PUBLIC_KEY}
+      - ALLOW_FAKE_SSO=false
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - worktodo-network
+
+  backend:
+    image: lanbitou/backend:__VERSION__
+    pull_policy: never
+    restart: always
+    env_file:
+      - .env
+      - path: igrok.env
+        required: false
+    environment:
+      - APP_NAME=WorkTodo
+      # 部署时注入版本（如 git describe / 日期），/health 与设置页据此显示
+      - APP_VERSION=${APP_VERSION:-__VERSION__}
+      - DEBUG=false
+      - AUTO_CREATE_SCHEMA=false
+      - SCHEDULER_ENABLED=false
+      # 接口文档 /docs：开启时必须同时设置 API_DOCS_PASSWORD（≥12 字符），见 docs/api-swagger.md
+      - EXPOSE_API_DOCS=${EXPOSE_API_DOCS:-false}
+      - API_DOCS_USERNAME=${API_DOCS_USERNAME:-apidocs}
+      - API_DOCS_PASSWORD=${API_DOCS_PASSWORD:-}
+      - API_DOCS_SERVERS=${API_DOCS_SERVERS:-}
+      - API_DOCS_ASSET_BASE=${API_DOCS_ASSET_BASE:-https://cdn.jsdelivr.net/npm/swagger-ui-dist@5}
+      # 在 .env 中设置完整 DATABASE_URL，例如：
+      # DATABASE_URL=postgresql+asyncpg://worktodo:pass@db:5432/worktodo
+      - DATABASE_URL=${DATABASE_URL}
+      - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY}
+      - APP_URL=${APP_URL:-https://app.example.com}
+      - DEPLOY_MODE=${DEPLOY_MODE:-single_company}
+      - DEFAULT_COMPANY_SLUG=${DEFAULT_COMPANY_SLUG:-default}
+      - LICENSE_VERIFY_MODE=${LICENSE_VERIFY_MODE:-ed25519}
+      - LICENSE_PUBLIC_KEY=${LICENSE_PUBLIC_KEY:?set LICENSE_PUBLIC_KEY}
+      - INTEGRATION_SECRET_KEY=${INTEGRATION_SECRET_KEY:-}
+      - COLLAB_OBJECT_ROOT=/app/data/objects
+      - UPLOAD_DIR=/app/data/uploads
+      - WEBRTC_STUN_URLS=${WEBRTC_STUN_URLS:-}
+      - WEBRTC_TURN_URLS=${WEBRTC_TURN_URLS:-}
+      - WEBRTC_TURN_USERNAME=${WEBRTC_TURN_USERNAME:-}
+      - WEBRTC_TURN_CREDENTIAL=${WEBRTC_TURN_CREDENTIAL:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-465}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM=${SMTP_FROM:-}
+      - IMAP_HOST=${IMAP_HOST:-}
+      - IMAP_PORT=${IMAP_PORT:-993}
+      - IMAP_USER=${IMAP_USER:-}
+      - IMAP_PASSWORD=${IMAP_PASSWORD:-}
+      - EMAIL_REPLY_DOMAIN=${EMAIL_REPLY_DOMAIN:-}
+      - EMAIL_REPLY_SECRET=${EMAIL_REPLY_SECRET:-}
+      - WX_APP_ID=${WX_APP_ID:-}
+      - WX_APP_SECRET=${WX_APP_SECRET:-}
+      - CORS_ORIGINS=${CORS_ORIGINS:-["https://app.example.com"]}
+      - ALLOW_FAKE_SSO=false
+      - API_V1_PREFIX=/api/v1
+      - HOST=0.0.0.0
+      - PORT=8000
+      # 材料抽取模式：off（默认）| worker（配合 --profile extraction 启动 extractor）
+      - EXTRACTION_MODE=${EXTRACTION_MODE:-off}
+      # 生产走 nginx 反代；后端默认 TRUST_PROXY_HEADERS=false，这里显式打开
+      - TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-true}
+    volumes:
+      - backend_data:/app/data
+      - ./scripts:/app/scripts:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - worktodo-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  scheduler:
+    image: lanbitou/backend:__VERSION__
+    pull_policy: never
+    restart: always
+    command: ["python", "-m", "app.scheduler"]
+    env_file:
+      - .env
+      - path: igrok.env
+        required: false
+    environment:
+      - APP_NAME=WorkTodo
+      - APP_VERSION=${APP_VERSION:-__VERSION__}
+      - DEBUG=false
+      - AUTO_CREATE_SCHEMA=false
+      - SCHEDULER_ENABLED=true
+      - DATABASE_URL=${DATABASE_URL}
+      - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY}
+      - APP_URL=${APP_URL:-https://app.example.com}
+      - DEPLOY_MODE=${DEPLOY_MODE:-single_company}
+      - DEFAULT_COMPANY_SLUG=${DEFAULT_COMPANY_SLUG:-default}
+      - LICENSE_VERIFY_MODE=${LICENSE_VERIFY_MODE:-ed25519}
+      - LICENSE_PUBLIC_KEY=${LICENSE_PUBLIC_KEY:?set LICENSE_PUBLIC_KEY}
+      - INTEGRATION_SECRET_KEY=${INTEGRATION_SECRET_KEY:-}
+      - COLLAB_OBJECT_ROOT=/app/data/objects
+      - UPLOAD_DIR=/app/data/uploads
+      - WEBRTC_STUN_URLS=${WEBRTC_STUN_URLS:-}
+      - WEBRTC_TURN_URLS=${WEBRTC_TURN_URLS:-}
+      - WEBRTC_TURN_USERNAME=${WEBRTC_TURN_USERNAME:-}
+      - WEBRTC_TURN_CREDENTIAL=${WEBRTC_TURN_CREDENTIAL:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-465}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM=${SMTP_FROM:-}
+      - IMAP_HOST=${IMAP_HOST:-}
+      - IMAP_PORT=${IMAP_PORT:-993}
+      - IMAP_USER=${IMAP_USER:-}
+      - IMAP_PASSWORD=${IMAP_PASSWORD:-}
+      - EMAIL_REPLY_DOMAIN=${EMAIL_REPLY_DOMAIN:-}
+      - EMAIL_REPLY_SECRET=${EMAIL_REPLY_SECRET:-}
+      - WX_APP_ID=${WX_APP_ID:-}
+      - WX_APP_SECRET=${WX_APP_SECRET:-}
+      - CORS_ORIGINS=${CORS_ORIGINS:-["https://app.example.com"]}
+      - ALLOW_FAKE_SSO=false
+      - API_V1_PREFIX=/api/v1
+      - HOST=0.0.0.0
+      - PORT=8000
+      - TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-true}
+    volumes:
+      - backend_data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - worktodo-network
+
+  frontend:
+    image: lanbitou/frontend:__VERSION__
+    pull_policy: never
+    restart: always
+    networks:
+      - worktodo-network
+
+  db:
+    image: postgres:15-alpine
+    restart: always
+    environment:
+      - POSTGRES_USER=${DB_USER:-worktodo}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?set DB_PASSWORD}
+      - POSTGRES_DB=${DB_NAME:-worktodo}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backups:/backups
+    networks:
+      - worktodo-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-worktodo}"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  nginx:
+    image: nginx:alpine
+    restart: always
+    ports:
+      - "${HTTP_PORT:-8088}:80"
+    volumes:
+      - ./nginx/default.prod.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./landing:/usr/share/nginx/html/landing:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+      - ./certbot/www:/var/www/certbot:ro
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - worktodo-network
+
+  # 邮件捕获：未配置真实发信邮箱前，验证码、邀请等邮件都进这里（本机 http://localhost:8025 查看）
+  mailpit:
+    image: axllent/mailpit:v1.21
+    pull_policy: never
+    restart: always
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+      MP_SMTP_TLS_CERT: /certs/mailpit.crt
+      MP_SMTP_TLS_KEY: /certs/mailpit.key
+    volumes:
+      # 安装脚本生成的自签名证书，只用于本机内部发信加密
+      - ./keys/mailpit.crt:/certs/mailpit.crt:ro
+      - ./keys/mailpit.key:/certs/mailpit.key:ro
+    ports:
+      - "127.0.0.1:${MAIL_PORT:-8025}:8025"
+    networks:
+      - worktodo-network
+
+volumes:
+  postgres_data:
+  backend_data:
+
+networks:
+  worktodo-network:
+    driver: bridge
