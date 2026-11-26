@@ -17,11 +17,11 @@ export const MobileListGroup: React.FC<MobileListGroupProps> = ({
   return (
     <div className={`w-full mb-4 last:mb-0 ${className}`}>
       {title && (
-        <div className="px-4 pb-2 text-[13px] font-medium text-on-surface-variant select-none">
+        <div className="px-4 pb-1.5 text-[13px] font-normal tracking-wide text-on-surface-variant select-none">
           {title}
         </div>
       )}
-      <div className="bg-surface-container-lowest rounded-[var(--radius-ink-card)] border border-outline-variant shadow-xs overflow-hidden">
+      <div className="bg-surface-container-lowest rounded-[14px] border border-outline-variant/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
         {children}
       </div>
       {footer && (

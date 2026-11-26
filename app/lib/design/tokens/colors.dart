@@ -1,62 +1,62 @@
 import 'package:flutter/material.dart';
 
-/// 设计规范色彩系统
+/// Apple HIG 设计规范色彩系统（Android、iOS 与 Web 三端统一苹果风格）
 class AppColors {
   AppColors._();
 
-  // 品牌主色与辅助色（与 Web 对齐）
-  static const Color primary = Color(0xFF1D4E9E);
-  static const Color primaryHover = Color(0xFF173F82);
-  static const Color primaryLight = Color(0xFFE8EEF8);
+  // Apple System Blue 主色与辅助色（与 Web Apple HIG 对齐）
+  static const Color primary = Color(0xFF007AFF);
+  static const Color primaryHover = Color(0xFF0066D6);
+  static const Color primaryLight = Color(0xFFE5F1FF);
   static const Color onPrimary = Colors.white;
 
-  // 正向 / 成功色
-  static const Color success = Color(0xFF2F7D4F);
-  static const Color successLight = Color(0xFFE1F0E6);
+  // Apple System Green
+  static const Color success = Color(0xFF34C759);
+  static const Color successLight = Color(0xFFE5F8EA);
 
-  // 警示 / 警告色
-  static const Color warning = Color(0xFFA86412);
-  static const Color warningLight = Color(0xFFF6E8D2);
+  // Apple System Orange
+  static const Color warning = Color(0xFFFF9500);
+  static const Color warningLight = Color(0xFFFFF2DF);
 
-  // 危险 / 破坏性操作色
-  static const Color danger = Color(0xFFB3261E);
-  static const Color dangerLight = Color(0xFFF9DEDC);
+  // Apple System Red
+  static const Color danger = Color(0xFFFF3B30);
+  static const Color dangerLight = Color(0xFFFFE5E5);
 
-  // 中性色（浅色）
-  static const Color background = Color(0xFFF7F6F3);
+  // Apple System Light 中性色（浅灰分组底 + 纯白浮卡 + 极细半透明分隔线）
+  static const Color background = Color(0xFFF2F2F7);
   static const Color surface = Colors.white;
-  static const Color surfaceVariant = Color(0xFFEFEDE8);
-  static const Color border = Color(0x141C1B19);
-  static const Color borderStrong = Color(0x1F1C1B19);
-  static const Color borderLight = Color(0x0D1C1B19);
+  static const Color surfaceVariant = Color(0xFFE5E5EA);
+  static const Color border = Color(0x1F3C3C43);
+  static const Color borderStrong = Color(0x2E3C3C43);
+  static const Color borderLight = Color(0x123C3C43);
 
-  static const Color textPrimary = Color(0xFF1C1B19);
-  static const Color textSecondary = Color(0xFF5C5850);
-  static const Color textTertiary = Color(0xFF7D786F);
-  static const Color textDisabled = Color(0xFFAAA398);
+  static const Color textPrimary = Color(0xFF1D1D1F);
+  static const Color textSecondary = Color(0xFF6E6E73);
+  static const Color textTertiary = Color(0xFF8E8E93);
+  static const Color textDisabled = Color(0xFFC7C7CC);
 
-  // 中性色（深色模式）
-  static const Color darkDeepest = Color(0xFF12110F);
-  static const Color darkBackground = Color(0xFF161513);
-  static const Color darkSurface = Color(0xFF1C1A18);
-  static const Color darkSurfaceVariant = Color(0xFF262421);
-  static const Color darkBorder = Color(0x14EFE9DE);
+  // Apple System Dark 中性色（纯黑深底 + 炭黑分组卡 + Apple 暗蓝）
+  static const Color darkDeepest = Color(0xFF000000);
+  static const Color darkBackground = Color(0xFF000000);
+  static const Color darkSurface = Color(0xFF1C1C1E);
+  static const Color darkSurfaceVariant = Color(0xFF2C2C2E);
+  static const Color darkBorder = Color(0x47545458);
 
-  static const Color darkTextPrimary = Color(0xFFEFE9DE);
-  static const Color darkTextSecondary = Color(0xFFAAA398);
-  static const Color darkTextTertiary = Color(0xFF8A847A);
-  static const Color darkPrimary = Color(0xFF8FB0E8);
-  static const Color darkOnPrimary = Color(0xFF12110F);
-  static const Color darkPrimaryLight = Color(0xFF2A3344);
-  static const Color darkSuccess = Color(0xFF6BBF8A);
-  static const Color darkWarning = Color(0xFFD9A35B);
-  static const Color darkDanger = Color(0xFFE5484D);
+  static const Color darkTextPrimary = Color(0xFFF5F5F7);
+  static const Color darkTextSecondary = Color(0xFF98989D);
+  static const Color darkTextTertiary = Color(0xFF8E8E93);
+  static const Color darkPrimary = Color(0xFF0A84FF);
+  static const Color darkOnPrimary = Colors.white;
+  static const Color darkPrimaryLight = Color(0xFF1A2F4D);
+  static const Color darkSuccess = Color(0xFF30D158);
+  static const Color darkWarning = Color(0xFFFF9F0A);
+  static const Color darkDanger = Color(0xFFFF453A);
 
   // 提示条底色 / 文字色（错误提示、范围说明等）。浅色值直接用会在深色模式下出现刺眼的浅色块。
   static const Color infoContainer = primaryLight;
-  static const Color darkInfoContainer = Color(0xFF23324A);
+  static const Color darkInfoContainer = Color(0xFF1A2F4D);
   static const Color darkOnInfoContainer = darkPrimary;
-  static const Color darkDangerContainer = Color(0xFF3B211F);
+  static const Color darkDangerContainer = Color(0xFF3D1A1A);
 
   static Color dangerContainerOf(bool isDark) =>
       isDark ? darkDangerContainer : dangerLight;

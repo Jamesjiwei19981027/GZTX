@@ -47,38 +47,38 @@ const NavbarImpl: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <header className="bg-surface dark:bg-surface-container-lowest border-b border-surface-variant dark:border-outline-variant flex justify-between items-center w-full px-4 lg:px-6 h-16 fixed top-0 z-50 shadow-sm dark:shadow-none transition-ink-colors">
+      <header className="bg-white/80 dark:bg-[#1c1c1e]/82 backdrop-blur-xl backdrop-saturate-180 border-b border-outline-variant flex justify-between items-center w-full px-4 lg:px-6 h-16 fixed top-0 z-50 transition-ink-colors">
         {/* Left Section: Brand & Workspace */}
         <div className="flex items-center gap-3 md:gap-4">
           <div className="flex items-center gap-2 cursor-pointer" onClick={() => setShowProjectDropdown(!showProjectDropdown)}>
             <BrandMark lang={lang} iconSize={28} className="text-lg" />
           </div>
 
-          <div className="h-6 w-[1px] bg-outline-variant dark:bg-outline mx-1 md:mx-2 hidden sm:block"></div>
+          <div className="h-5 w-[1px] bg-outline-variant mx-1 md:mx-2 hidden sm:block"></div>
 
           {/* Project Selector Dropdown */}
           <div className="relative group hidden sm:block">
             <button
               aria-label={currentProject.name} aria-expanded={showProjectDropdown}
               onClick={() => setShowProjectDropdown(!showProjectDropdown)}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-surface-container dark:hover:bg-surface-container-high transition-ink-colors border border-transparent hover:border-outline-variant"
+              className="flex items-center gap-2 px-3 py-1.5 rounded-[10px] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] transition-ink-colors border border-transparent hover:border-outline-variant"
             >
-              <span className="w-2 h-2 rounded-full bg-secondary"></span>
-              <span className="font-medium text-sm text-on-surface dark:text-on-surface max-w-[160px] md:max-w-[220px] truncate tabular-nums">
+              <span className="w-2 h-2 rounded-full bg-primary"></span>
+              <span className="font-medium text-sm text-on-surface max-w-[160px] md:max-w-[220px] truncate tabular-nums">
                 {currentProject.name}
               </span>
-              <span className="material-symbols-outlined text-inherit text-[18px]">
+              <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
                 expand_more
               </span>
             </button>
 
             {showProjectDropdown && (
-              <div className="absolute left-0 mt-1 w-72 bg-surface-container-lowest dark:bg-surface-container rounded-xl shadow-sm dark:shadow-none border border-surface-variant dark:border-outline p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-                <div className="text-xs font-medium text-on-surface-variant px-3 py-2   tabular-nums">
+              <div className="absolute left-0 mt-2 w-72 bg-white/92 dark:bg-[#2c2c2e]/95 backdrop-blur-2xl rounded-[14px] shadow-[0_12px_40px_rgba(0,0,0,0.12)] border border-outline-variant p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+                <div className="text-xs font-medium text-on-surface-variant px-3 py-2 tabular-nums">
                   {t.projectSpace}
                 </div>
                 <div className="space-y-1 max-h-[min(60vh,28rem)] overflow-y-auto overscroll-contain pr-1" data-testid="project-menu-scroll">
-                  <button type="button" className="w-full py-2 px-3 text-left font-medium text-primary" onClick={() => { setShowProjectDropdown(false); onCreateProject?.(); }}>+ 新建项目</button>
+                  <button type="button" className="w-full py-2 px-3 text-left font-medium text-primary rounded-[10px] hover:bg-primary/10 transition-colors" onClick={() => { setShowProjectDropdown(false); onCreateProject?.(); }}>+ 新建项目</button>
                   {projects.map((proj) => (
                     <button
                       key={proj.id}
@@ -86,14 +86,14 @@ const NavbarImpl: React.FC<NavbarProps> = ({
                         onSelectProject(proj);
                         setShowProjectDropdown(false);
                       }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition-ink-colors ${
+                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-[10px] text-left transition-ink-colors ${
                         proj.id === currentProject.id
-                          ? 'bg-primary-fixed/30 text-primary dark:text-primary font-medium'
-                          : 'hover:bg-surface-container-low dark:hover:bg-surface-container-lowest text-on-surface dark:text-on-surface'
+                          ? 'bg-primary/12 text-primary font-medium'
+                          : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-on-surface'
                       }`}
                     >
                       <span
-                        className="w-3 h-3 rounded-full flex-shrink-0"
+                        className="w-2.5 h-2.5 rounded-full flex-shrink-0"
                         style={{ backgroundColor: proj.color }}
                       ></span>
                       <div className="flex flex-col truncate">
@@ -110,7 +110,7 @@ const NavbarImpl: React.FC<NavbarProps> = ({
           </div>
 
           {/* Global Search Bar */}
-          <div className="hidden md:flex ml-2 lg:ml-6 items-center bg-surface-container dark:bg-surface-container-high rounded-lg px-3 py-2 w-48 lg:w-64 border border-transparent focus-within:border-primary focus-within:ring-1 focus-within:ring-primary transition-ink-colors">
+          <div className="hidden md:flex ml-2 lg:ml-6 items-center bg-black/[0.05] dark:bg-white/[0.09] rounded-full px-3.5 py-1.5 w-48 lg:w-64 border border-transparent focus-within:bg-white dark:focus-within:bg-[#2c2c2e] focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20 transition-all">
             <span className="material-symbols-outlined text-inherit mr-1 text-[18px]">
               search
             </span>

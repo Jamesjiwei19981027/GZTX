@@ -228,8 +228,9 @@ void main() {
     expect(appearance.themeMode, MeThemeMode.dark);
     expect(appearance.textScale, 1.3);
 
-    final page = find.text('我的');
+    final page = find.byType(MeRootScreen);
     expect(page, findsOneWidget);
+    expect(find.text('我的'), findsOneWidget);
     expect(Theme.of(tester.element(page)).brightness, Brightness.dark);
     expect(
       MediaQuery.textScalerOf(tester.element(page)).scale(10),

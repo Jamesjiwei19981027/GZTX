@@ -90,7 +90,10 @@ void main() {
     expect(find.text('总结草稿'), findsOneWidget);
     expect(find.text('八项接口通过验收'), findsWidgets);
 
-    await tester.tap(find.text('确认存入我的知识'));
+    final saveBtn = find.text('确认存入我的知识');
+    await tester.ensureVisible(saveBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(saveBtn);
     await tester.pumpAndSettle();
 
     expect(savedCallback, isTrue);

@@ -36,50 +36,50 @@ export const MobileConfirm: React.FC<MobileConfirmProps> = ({
     >
       {/* 遮罩 */}
       <div
-        className="fixed inset-0 bg-on-surface/50 dark:bg-black/70 transition-opacity"
+        className="fixed inset-0 bg-black/38 dark:bg-black/65 backdrop-blur-[2px] transition-opacity"
         onClick={loading ? undefined : onCancel}
         aria-hidden="true"
       />
 
-      {/* 对话框主体（iOS 风格圆角卡片） */}
-      <div className="relative z-10 w-full max-w-xs bg-surface-container-lowest rounded-[var(--radius-ink-panel)] shadow-2xl p-6 flex flex-col items-center text-center animate-in fade-in zoom-in-95 duration-150">
-        <h3
-          id="confirm-title"
-          className="text-[17px] font-medium text-on-surface mb-2 leading-snug"
-        >
-          {title}
-        </h3>
-        <p
-          id="confirm-desc"
-          className="text-xs text-on-surface-variant leading-relaxed mb-6"
-        >
-          {message}
-        </p>
+      {/* 对话框主体（经典 Apple iOS 毛玻璃 Alert 样式） */}
+      <div className="relative z-10 w-full max-w-[290px] bg-white/92 dark:bg-[#2c2c2e]/94 backdrop-blur-2xl rounded-[14px] shadow-[0_18px_48px_rgba(0,0,0,0.22)] overflow-hidden flex flex-col items-center text-center animate-in fade-in zoom-in-95 duration-150">
+        <div className="px-5 pt-5 pb-4">
+          <h3
+            id="confirm-title"
+            className="text-[17px] font-semibold text-on-surface mb-1.5 leading-snug"
+          >
+            {title}
+          </h3>
+          <p
+            id="confirm-desc"
+            className="text-[13px] text-on-surface-variant leading-relaxed"
+          >
+            {message}
+          </p>
+        </div>
 
-        <div className="w-full flex flex-col gap-2.5">
+        <div className="w-full grid grid-cols-2 border-t border-outline-variant">
           <button
             type="button"
             disabled={loading}
-            onClick={onConfirm}
-            className={`w-full min-h-[46px] rounded-xl font-medium text-[15px] flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-              destructive
-                ? 'bg-red-600 hover:bg-red-700 active:bg-red-800 text-white shadow-sm'
-                : 'bg-primary hover:bg-primary/90 active:bg-primary/80 text-on-primary shadow-sm'
-            } disabled:opacity-50`}
+            onClick={onCancel}
+            className="min-h-[44px] font-normal text-[16px] text-primary border-r border-outline-variant active:bg-black/[0.06] dark:active:bg-white/[0.08] transition-colors cursor-pointer disabled:opacity-50"
           >
-            {loading ? (
-              <span className="inline-block h-4 w-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-            ) : null}
-            <span>{confirmLabel}</span>
+            {cancelLabel}
           </button>
 
           <button
             type="button"
             disabled={loading}
-            onClick={onCancel}
-            className="w-full min-h-[46px] rounded-xl font-medium text-[15px] bg-surface-container hover:bg-surface-container-high active:bg-surface-container-highest text-on-surface-variant transition-ink-colors cursor-pointer disabled:opacity-50"
+            onClick={onConfirm}
+            className={`min-h-[44px] font-semibold text-[16px] flex items-center justify-center gap-1.5 cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.08] transition-colors ${
+              destructive ? 'text-error' : 'text-primary'
+            } disabled:opacity-50`}
           >
-            {cancelLabel}
+            {loading ? (
+              <span className="inline-block h-4 w-4 rounded-full border-2 border-current/30 border-t-current animate-spin" />
+            ) : null}
+            <span>{confirmLabel}</span>
           </button>
         </div>
       </div>

@@ -53,11 +53,13 @@ class AppScaffold extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () => Navigator.maybePop(context),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           child: AppIcon(
             isIos ? 'chevron-left' : 'back',
-            size: 18,
-            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+            size: 20,
+            color: isIos
+                ? (isDark ? AppColors.darkPrimary : AppColors.primary)
+                : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
           ),
         ),
       );
@@ -124,7 +126,21 @@ class AppScaffold extends StatelessWidget {
           child: Column(
             children: [
               Expanded(
-                child: useSafeArea ? SafeArea(child: content) : content,
+                child: floatingActionButton == null
+                    ? (useSafeArea ? SafeArea(child: content) : content)
+                    : Stack(
+                        children: [
+                          Positioned.fill(
+                            child:
+                                useSafeArea ? SafeArea(child: content) : content,
+                          ),
+                          Positioned(
+                            right: 16,
+                            bottom: 16,
+                            child: floatingActionButton!,
+                          ),
+                        ],
+                      ),
               ),
               if (bottomNavigationBar != null) bottomNavigationBar!,
             ],

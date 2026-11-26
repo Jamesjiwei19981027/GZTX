@@ -68,20 +68,20 @@ export const MobileSheet: React.FC<MobileSheetProps> = ({
     >
       {/* 遮罩背景 */}
       <div
-        className="fixed inset-0 bg-on-surface/45 dark:bg-black/65 transition-opacity duration-200"
+        className="fixed inset-0 bg-black/38 dark:bg-black/65 backdrop-blur-[2px] transition-opacity duration-200"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* 底部 Sheet 主体 */}
+      {/* 底部 Sheet 主体（Apple iOS 20px 大圆角与毛玻璃抓手） */}
       <div
         ref={sheetRef}
         style={{ maxHeight: 'calc(100% - 12px)' }}
-        className={`relative z-10 w-full bg-surface-container-lowest rounded-t-[var(--radius-ink-panel)] shadow-2xl flex flex-col overflow-hidden transition-transform duration-300 ease-out max-w-xl mx-auto ${heightClass} ${className}`}
+        className={`relative z-10 w-full bg-surface-container-lowest/96 dark:bg-[#1c1c1e]/96 backdrop-blur-2xl rounded-t-[20px] shadow-[0_-8px_32px_rgba(0,0,0,0.14)] flex flex-col overflow-hidden transition-transform duration-300 ease-out max-w-xl mx-auto ${heightClass} ${className}`}
       >
-        {/* 顶部手势把手 */}
-        <div className="w-full flex items-center justify-center pt-3 pb-1 shrink-0 select-none cursor-grab">
-          <div className="w-9 h-1.5 rounded-full bg-outline-variant" />
+        {/* 顶部 iOS 手势把手 */}
+        <div className="w-full flex items-center justify-center pt-2.5 pb-1 shrink-0 select-none cursor-grab">
+          <div className="w-9 h-[5px] rounded-full bg-black/18 dark:bg-white/25" />
         </div>
 
         {/* 标题栏 */}

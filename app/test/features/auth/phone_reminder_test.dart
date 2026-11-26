@@ -266,8 +266,7 @@ void main() {
       expect(find.text('手机号码尚未验证'), findsOneWidget);
 
       await tester.tap(find.text('稍后提醒'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('第二次触发'));
       await tester.pump();

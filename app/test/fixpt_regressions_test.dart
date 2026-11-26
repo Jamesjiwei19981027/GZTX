@@ -139,6 +139,7 @@ void main() {
     await tester.enterText(find.byType(AppTextField).first, '常驻入口新建的任务');
     final save = find.widgetWithText(AppButton, '创建任务');
     await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(find.byType(WorkTasksScreen), findsOneWidget);

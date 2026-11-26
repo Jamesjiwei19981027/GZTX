@@ -138,7 +138,14 @@ class AppListSection extends StatelessWidget {
           color: isDark ? AppColors.darkSurface : Colors.white,
           borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         ),
-        children: children,
+        children: children
+            .map(
+              (child) => Material(
+                type: MaterialType.transparency,
+                child: child,
+              ),
+            )
+            .toList(),
       );
     }
 

@@ -105,12 +105,7 @@ void main() {
         requests(helper, 'PUT', '/notifications/collab/401/read'), isNotEmpty);
 
     await tester.enterText(
-      find
-          .descendant(
-            of: find.byType(BottomSheet),
-            matching: find.byType(EditableText),
-          )
-          .first,
+      find.byType(EditableText).last,
       '我下午三点前确认',
     );
     await tester.pump();

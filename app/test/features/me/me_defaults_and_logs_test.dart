@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:worktodo_app/features/me/screens/me_defaults_screen.dart';
 import 'package:worktodo_app/features/me/screens/me_notify_logs_screen.dart';
@@ -113,9 +113,9 @@ void main() {
       expect(find.text('低优先级'), findsOneWidget);
       expect(find.text('工作'), findsOneWidget);
       expect(find.text('个人'), findsOneWidget);
-      // 优先级与分类各显示一个当前选项。
+      // 优先级与分类各显示一个当前选项（统一 Apple 图标）。
       expect(find.text('无默认分类'), findsOneWidget);
-      expect(find.byIcon(Icons.check), findsNWidgets(2));
+      expect(find.byIcon(CupertinoIcons.check_mark), findsNWidgets(2));
     });
 
     testWidgets('选择优先级与分类后保存到 ui-prefs', (tester) async {

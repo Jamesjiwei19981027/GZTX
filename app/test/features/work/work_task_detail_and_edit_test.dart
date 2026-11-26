@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -92,15 +93,17 @@ void main() {
       // 点击删除任务
       await tester.scrollUntilVisible(find.text('删除任务'), 200,
           scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(find.text('删除任务'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('删除任务'));
       await tester.pumpAndSettle();
 
       expect(find.text('放入回收站？'), findsOneWidget);
       expect(find.textContaining('任务将被移至回收站'), findsOneWidget);
 
-      // 确认放入回收站
+      // 确认放入回收站（统一 Apple 弹窗）
       final confirmBtn = find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(CupertinoAlertDialog),
         matching: find.text('移至回收站'),
       );
       await tester.tap(confirmBtn);

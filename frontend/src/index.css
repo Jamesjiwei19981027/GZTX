@@ -6,7 +6,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: 'Inter Variable', 'Noto Sans SC Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Inter Variable', 'Noto Sans SC Variable', ui-sans-serif, system-ui, 'Microsoft YaHei', sans-serif;
 
   --color-primary: var(--color-primary-val);
   --color-on-primary: var(--color-on-primary-val);
@@ -55,154 +55,154 @@
 }
 
 :root {
-  /* Light Theme Palette - 纸与墨，墨水蓝为默认主色 */
-  --color-primary-val: #1d4e9e;
+  /* Light Theme Palette - Apple HIG (iOS / macOS 统一苹果设计规范) */
+  --color-primary-val: #007aff;
   --color-on-primary-val: #ffffff;
-  --color-primary-container-val: #e8eef8;
-  --color-on-primary-container-val: #173f82;
-  --color-primary-fixed-val: #e8eef8;
-  --color-on-primary-fixed-val: #173f82;
-  --color-primary-fixed-variant-val: #173f82;
-  --color-secondary-val: #5c5850;
+  --color-primary-container-val: #e5f1ff;
+  --color-on-primary-container-val: #0051b3;
+  --color-primary-fixed-val: #e5f1ff;
+  --color-on-primary-fixed-val: #0051b3;
+  --color-primary-fixed-variant-val: #0066d6;
+  --color-secondary-val: #6e6e73;
   --color-on-secondary-val: #ffffff;
-  --color-secondary-container-val: #efede8;
-  --color-on-secondary-container-val: #1c1b19;
-  --color-secondary-fixed-val: #efede8;
-  --color-on-secondary-fixed-val: #1c1b19;
-  --color-tertiary-val: #7d786f;
+  --color-secondary-container-val: #ececf1;
+  --color-on-secondary-container-val: #1d1d1f;
+  --color-secondary-fixed-val: #ececf1;
+  --color-on-secondary-fixed-val: #1d1d1f;
+  --color-tertiary-val: #8e8e93;
   --color-on-tertiary-val: #ffffff;
-  --color-tertiary-container-val: #efede8;
-  --color-on-tertiary-container-val: #1c1b19;
-  --color-tertiary-fixed-val: #efede8;
-  --color-on-tertiary-fixed-val: #1c1b19;
-  --color-error-val: #b3261e;
+  --color-tertiary-container-val: #ececf1;
+  --color-on-tertiary-container-val: #1d1d1f;
+  --color-tertiary-fixed-val: #ececf1;
+  --color-on-tertiary-fixed-val: #1d1d1f;
+  --color-error-val: #ff3b30;
   --color-on-error-val: #ffffff;
-  --color-error-container-val: #f6dedb;
-  --color-on-error-container-val: #6f1712;
-  --color-surface-val: #f7f6f3;
-  --color-on-surface-val: #1c1b19;
-  --color-surface-variant-val: #efede8;
-  --color-on-surface-variant-val: #5c5850;
+  --color-error-container-val: #ffe5e5;
+  --color-on-error-container-val: #991b1b;
+  --color-surface-val: #f2f2f7;
+  --color-on-surface-val: #1d1d1f;
+  --color-surface-variant-val: #e5e5ea;
+  --color-on-surface-variant-val: #6e6e73;
   --color-surface-container-lowest-val: #ffffff;
-  --color-surface-container-low-val: #f7f6f3;
-  --color-surface-container-val: #efede8;
-  --color-surface-container-high-val: #e8e6e1;
-  --color-surface-container-highest-val: #e2dfd8;
-  --color-outline-val: #7d786f;
-  --color-outline-variant-val: rgba(28, 27, 25, 0.08);
-  --color-inverse-surface-val: #1c1b19;
-  --color-inverse-on-surface-val: #f7f6f3;
-  --color-inverse-primary-val: #8fb0e8;
-  --ease-ink: cubic-bezier(0.22, 1, 0.36, 1);
-  --duration-ink-hover: 150ms;
-  --duration-ink-menu: 200ms;
-  --duration-ink-enter: 300ms;
+  --color-surface-container-low-val: #f5f5f7;
+  --color-surface-container-val: #ececf1;
+  --color-surface-container-high-val: #e5e5ea;
+  --color-surface-container-highest-val: #d1d1d6;
+  --color-outline-val: #8e8e93;
+  --color-outline-variant-val: rgba(60, 60, 67, 0.12);
+  --color-inverse-surface-val: #1c1c1e;
+  --color-inverse-on-surface-val: #f5f5f7;
+  --color-inverse-primary-val: #0a84ff;
+  --ease-ink: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --duration-ink-hover: 160ms;
+  --duration-ink-menu: 220ms;
+  --duration-ink-enter: 280ms;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
-  --radius-ink-control: 8px;
-  --radius-ink-card: 12px;
-  --radius-ink-panel: 16px;
+  --radius-ink-control: 10px;
+  --radius-ink-card: 14px;
+  --radius-ink-panel: 18px;
 }
 
 .dark {
-  /* Dark Theme Palette - 墨色纸面 */
-  --color-primary-val: #8fb0e8;
-  --color-on-primary-val: #12110f;
-  --color-primary-container-val: #1d4e9e;
-  --color-on-primary-container-val: #e8eef8;
-  --color-primary-fixed-val: #e8eef8;
-  --color-on-primary-fixed-val: #173f82;
-  --color-primary-fixed-variant-val: #8fb0e8;
-  --color-secondary-val: #aaa398;
-  --color-on-secondary-val: #12110f;
-  --color-secondary-container-val: #262421;
-  --color-on-secondary-container-val: #efe9de;
-  --color-secondary-fixed-val: #efe9de;
-  --color-on-secondary-fixed-val: #1c1a18;
-  --color-tertiary-val: #8a847a;
-  --color-on-tertiary-val: #12110f;
-  --color-tertiary-container-val: #262421;
-  --color-on-tertiary-container-val: #efe9de;
-  --color-tertiary-fixed-val: #efe9de;
-  --color-on-tertiary-fixed-val: #1c1a18;
-  --color-error-val: #e5484d;
-  --color-on-error-val: #12110f;
-  --color-error-container-val: #5e1d1e;
-  --color-on-error-container-val: #f6d7d6;
-  --color-surface-val: #161513;
-  --color-on-surface-val: #efe9de;
-  --color-surface-variant-val: #262421;
-  --color-on-surface-variant-val: #aaa398;
-  --color-surface-container-lowest-val: #12110f;
-  --color-surface-container-low-val: #161513;
-  --color-surface-container-val: #1c1a18;
-  --color-surface-container-high-val: #262421;
-  --color-surface-container-highest-val: #302d28;
-  --color-outline-val: #8a847a;
-  --color-outline-variant-val: rgba(239, 233, 222, 0.08);
-  --color-inverse-surface-val: #efe9de;
-  --color-inverse-on-surface-val: #1c1b19;
-  --color-inverse-primary-val: #1d4e9e;
+  /* Dark Theme Palette - Apple HIG Dark */
+  --color-primary-val: #0a84ff;
+  --color-on-primary-val: #ffffff;
+  --color-primary-container-val: rgba(10, 132, 255, 0.22);
+  --color-on-primary-container-val: #d6ebff;
+  --color-primary-fixed-val: #e5f1ff;
+  --color-on-primary-fixed-val: #0051b3;
+  --color-primary-fixed-variant-val: #0a84ff;
+  --color-secondary-val: #98989d;
+  --color-on-secondary-val: #000000;
+  --color-secondary-container-val: #2c2c2e;
+  --color-on-secondary-container-val: #f5f5f7;
+  --color-secondary-fixed-val: #f5f5f7;
+  --color-on-secondary-fixed-val: #1c1c1e;
+  --color-tertiary-val: #8e8e93;
+  --color-on-tertiary-val: #000000;
+  --color-tertiary-container-val: #2c2c2e;
+  --color-on-tertiary-container-val: #f5f5f7;
+  --color-tertiary-fixed-val: #f5f5f7;
+  --color-on-tertiary-fixed-val: #1c1c1e;
+  --color-error-val: #ff453a;
+  --color-on-error-val: #ffffff;
+  --color-error-container-val: rgba(255, 69, 58, 0.22);
+  --color-on-error-container-val: #ffd6d4;
+  --color-surface-val: #000000;
+  --color-on-surface-val: #f5f5f7;
+  --color-surface-variant-val: #2c2c2e;
+  --color-on-surface-variant-val: #98989d;
+  --color-surface-container-lowest-val: #1c1c1e;
+  --color-surface-container-low-val: #151517;
+  --color-surface-container-val: #2c2c2e;
+  --color-surface-container-high-val: #3a3a3c;
+  --color-surface-container-highest-val: #48484a;
+  --color-outline-val: #8e8e93;
+  --color-outline-variant-val: rgba(84, 84, 88, 0.48);
+  --color-inverse-surface-val: #f5f5f7;
+  --color-inverse-on-surface-val: #1c1c1e;
+  --color-inverse-primary-val: #007aff;
 }
 
 /* ===== 主题色（设置页 accent，通过 <html data-accent="..."> 生效）=====
-   blue 为默认品牌蓝（:root 即是），以下仅列出其余三档。 */
+   blue 为默认 Apple 系统蓝（:root 即是），以下列出其余三档 Apple 系统扩展色。 */
 [data-accent='green'] {
-  --color-primary-val: #006c49;
+  --color-primary-val: #34c759;
   --color-on-primary-val: #ffffff;
-  --color-primary-container-val: #8ef7c3;
-  --color-on-primary-container-val: #002114;
-  --color-primary-fixed-val: #8ef7c3;
-  --color-on-primary-fixed-val: #002114;
-  --color-primary-fixed-variant-val: #005236;
-  --color-inverse-primary-val: #71dba8;
+  --color-primary-container-val: rgba(52, 199, 89, 0.16);
+  --color-on-primary-container-val: #14532d;
+  --color-primary-fixed-val: rgba(52, 199, 89, 0.16);
+  --color-on-primary-fixed-val: #14532d;
+  --color-primary-fixed-variant-val: #248a3d;
+  --color-inverse-primary-val: #30d158;
 }
 
 .dark[data-accent='green'] {
-  --color-primary-val: #71dba8;
-  --color-on-primary-val: #003824;
-  --color-primary-container-val: #005236;
-  --color-on-primary-container-val: #8ef7c3;
-  --color-inverse-primary-val: #006c49;
+  --color-primary-val: #30d158;
+  --color-on-primary-val: #00210a;
+  --color-primary-container-val: rgba(48, 209, 88, 0.22);
+  --color-on-primary-container-val: #bbf7d0;
+  --color-inverse-primary-val: #248a3d;
 }
 
 [data-accent='amber'] {
-  --color-primary-val: #7a5900;
+  --color-primary-val: #ff9500;
   --color-on-primary-val: #ffffff;
-  --color-primary-container-val: #ffdea6;
-  --color-on-primary-container-val: #261a00;
-  --color-primary-fixed-val: #ffdea6;
-  --color-on-primary-fixed-val: #261a00;
-  --color-primary-fixed-variant-val: #5c4200;
-  --color-inverse-primary-val: #f4bd48;
+  --color-primary-container-val: rgba(255, 149, 0, 0.16);
+  --color-on-primary-container-val: #7c2d12;
+  --color-primary-fixed-val: rgba(255, 149, 0, 0.16);
+  --color-on-primary-fixed-val: #7c2d12;
+  --color-primary-fixed-variant-val: #c96a00;
+  --color-inverse-primary-val: #ff9f0a;
 }
 
 .dark[data-accent='amber'] {
-  --color-primary-val: #f4bd48;
-  --color-on-primary-val: #402d00;
-  --color-primary-container-val: #5c4200;
-  --color-on-primary-container-val: #ffdea6;
-  --color-inverse-primary-val: #7a5900;
+  --color-primary-val: #ff9f0a;
+  --color-on-primary-val: #261400;
+  --color-primary-container-val: rgba(255, 159, 10, 0.22);
+  --color-on-primary-container-val: #ffedd5;
+  --color-inverse-primary-val: #c96a00;
 }
 
 [data-accent='red'] {
-  --color-primary-val: #b3261e;
+  --color-primary-val: #ff3b30;
   --color-on-primary-val: #ffffff;
-  --color-primary-container-val: #f9dedc;
-  --color-on-primary-container-val: #410e0b;
-  --color-primary-fixed-val: #f9dedc;
-  --color-on-primary-fixed-val: #410e0b;
-  --color-primary-fixed-variant-val: #8c1d18;
-  --color-inverse-primary-val: #ffb4ab;
+  --color-primary-container-val: rgba(255, 59, 48, 0.15);
+  --color-on-primary-container-val: #7f1d1d;
+  --color-primary-fixed-val: rgba(255, 59, 48, 0.15);
+  --color-on-primary-fixed-val: #7f1d1d;
+  --color-primary-fixed-variant-val: #d70015;
+  --color-inverse-primary-val: #ff453a;
 }
 
 .dark[data-accent='red'] {
-  --color-primary-val: #ffb4ab;
-  --color-on-primary-val: #690005;
-  --color-primary-container-val: #93000a;
-  --color-on-primary-container-val: #ffdad6;
-  --color-inverse-primary-val: #b3261e;
+  --color-primary-val: #ff453a;
+  --color-on-primary-val: #ffffff;
+  --color-primary-container-val: rgba(255, 69, 58, 0.22);
+  --color-on-primary-container-val: #ffd6d4;
+  --color-inverse-primary-val: #ff3b30;
 }
 
 /* Base Body Styling & Smooth Transition */

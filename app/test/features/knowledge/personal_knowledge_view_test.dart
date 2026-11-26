@@ -467,7 +467,10 @@ void main() {
     );
     await tester.tap(find.text('客户需求确认'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除笔记'));
+    final deleteBtn = find.text('删除笔记');
+    await tester.ensureVisible(deleteBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(deleteBtn);
     await tester.pumpAndSettle();
 
     expect(find.text('删除这条笔记？'), findsOneWidget);

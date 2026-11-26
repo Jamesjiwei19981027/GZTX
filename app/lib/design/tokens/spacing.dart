@@ -17,10 +17,10 @@ class AppSpacing {
   // 卡片内边距
   static const double cardPadding = 16.0;
 
-  // 基础圆角
-  static const double radiusSm = 6.0;
-  static const double radiusMd = 8.0;
-  static const double radiusLg = 12.0;
-  static const double radiusXl = 16.0;
+  // 基础圆角（Apple HIG 规范）
+  static const double radiusSm = 8.0;
+  static const double radiusMd = 10.0;
+  static const double radiusLg = 14.0;
+  static const double radiusXl = 18.0;
   static const double radiusFull = 999.0;
 }

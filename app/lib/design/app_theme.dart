@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'tokens/colors.dart';
@@ -94,13 +95,29 @@ ThemeData appThemeFor(Brightness brightness, {ThemeData? base}) {
     iconTheme: IconThemeData(size: 18, color: muted),
     primaryIconTheme: IconThemeData(size: 18, color: foreground),
     appBarTheme: AppBarTheme(
-      centerTitle: false,
+      centerTitle: true,
       backgroundColor: surface,
       foregroundColor: foreground,
       elevation: 0,
       scrolledUnderElevation: 0,
       titleTextStyle:
-          _inter(fontSize: 18, fontWeight: FontWeight.w500, color: foreground),
+          _inter(fontSize: 17, fontWeight: FontWeight.w600, color: foreground),
+    ),
+    cupertinoOverrideTheme: CupertinoThemeData(
+      brightness: brightness,
+      primaryColor: primary,
+      barBackgroundColor: surface.withValues(alpha: 0.92),
+      scaffoldBackgroundColor:
+          isDark ? AppColors.darkBackground : AppColors.background,
+    ),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+      },
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
@@ -165,13 +182,14 @@ ThemeData appThemeFor(Brightness brightness, {ThemeData? base}) {
     ),
     cardTheme: CardThemeData(
       color: surface,
-      elevation: isDark ? 0 : 1,
-      shadowColor: Colors.black.withValues(alpha: 0.05),
+      elevation: 0,
+      shadowColor: Colors.transparent,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           side: BorderSide(
-              color: isDark ? AppColors.darkBorder : AppColors.border)),
+              color: isDark ? AppColors.darkBorder : AppColors.border,
+              width: 0.5)),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: surface,

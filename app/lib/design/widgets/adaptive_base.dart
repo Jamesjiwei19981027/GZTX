@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// 判断当前上下文是否应渲染为 Cupertino (iOS/macOS) 风格
+/// 统一渲染为 Apple Cupertino (iOS) 风格，Android 与 iOS 保持一致的苹果设计样式。
 bool isCupertinoPlatform(BuildContext context) {
-  final platform = Theme.of(context).platform;
-  return platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
+  return true;
 }
 
 /// 判断当前是否处于深色模式

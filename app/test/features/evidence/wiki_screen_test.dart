@@ -350,8 +350,8 @@ void main() {
     await settle(tester);
 
     expect(find.textContaining('当前账号没有项目知识管理权限'), findsOneWidget);
-    final button = tester.widget<ElevatedButton>(
-      find.widgetWithText(ElevatedButton, '确认发布'),
+    final button = tester.widget<AppButton>(
+      find.widgetWithText(AppButton, '确认发布'),
     );
     expect(button.onPressed, isNull);
   });

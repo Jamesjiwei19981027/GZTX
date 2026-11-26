@@ -24,7 +24,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
     <nav
       role="tablist"
       aria-label="主要页面导航"
-      className="fixed bottom-0 left-0 right-0 z-30 bg-surface-container-lowest border-t border-outline-variant select-none transition-ink-colors"
+      className="fixed bottom-0 left-0 right-0 z-30 bg-white/86 dark:bg-[#1c1c1e]/88 backdrop-blur-xl backdrop-saturate-180 border-t border-outline-variant select-none transition-ink-colors"
     >
       <div className="flex items-center justify-around h-[52px] max-w-lg mx-auto px-1">
         {MOBILE_TABS.map((tab) => {

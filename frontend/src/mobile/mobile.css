@@ -4,22 +4,27 @@
  */
 
 :root {
-  --mobile-primary: #1d4e9e;
-  --mobile-primary-active: #173f82;
-  --mobile-bg-light: #f7f6f3;
-  --mobile-bg-dark: #161513;
+  /* Apple iOS HIG 统一移动视觉系统（Android 与 iOS 保持一致苹果风格） */
+  --mobile-primary: #007aff;
+  --mobile-primary-active: #0066d6;
+  --mobile-bg-light: #f2f2f7;
+  --mobile-bg-dark: #000000;
   --mobile-card-light: #ffffff;
-  --mobile-card-dark: #1c1a18;
-  --mobile-raised-light: #efede8;
-  --mobile-raised-dark: #262421;
-  --mobile-text-light: #1c1b19;
-  --mobile-text-dark: #efe9de;
-  --mobile-muted-light: #5c5850;
-  --mobile-muted-dark: #aaa398;
+  --mobile-card-dark: #1c1c1e;
+  --mobile-raised-light: #e5e5ea;
+  --mobile-raised-dark: #2c2c2e;
+  --mobile-text-light: #1d1d1f;
+  --mobile-text-dark: #f5f5f7;
+  --mobile-muted-light: #6e6e73;
+  --mobile-muted-dark: #98989d;
   --mobile-font-body: 16px;
   --mobile-font-caption: 12px;
-  --mobile-font-nav-title: 18px;
-  --mobile-font-display-title: 22px;
+  --mobile-font-nav-title: 17px;
+  --mobile-font-display-title: 26px;
+}
+
+.mobile-shell {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
 }
 
 [data-mobile-platform="ios"] {
@@ -27,7 +32,6 @@
   --mobile-font-caption: 13px;
   --mobile-font-nav-title: 17px;
   --mobile-font-display-title: 28px;
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
 }
 
 /* 移动 Shell 容器样式 */

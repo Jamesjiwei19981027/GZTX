@@ -73,12 +73,19 @@ class AppTabBar extends StatelessWidget {
     final isDark = isDarkMode(context);
 
     if (isIos) {
+      final activeColor = isDark ? AppColors.darkPrimary : AppColors.primary;
       return CupertinoTabBar(
         currentIndex: currentIndex,
         onTap: onTap,
         backgroundColor: (isDark ? AppColors.darkSurface : Colors.white)
-            .withValues(alpha: 0.92),
-        activeColor: AppColors.primary,
+            .withValues(alpha: 0.90),
+        border: Border(
+          top: BorderSide(
+            color: isDark ? AppColors.darkBorder : AppColors.border,
+            width: 0.5,
+          ),
+        ),
+        activeColor: activeColor,
         inactiveColor: isDark
             ? AppColors.darkTextTertiary
             : AppColors.textTertiary,
@@ -90,7 +97,7 @@ class AppTabBar extends StatelessWidget {
           return BottomNavigationBarItem(
             icon: _wrapBadge(AppIcon(t.iconName, size: 22), count),
             activeIcon: _wrapBadge(
-              AppIcon(t.iconName, size: 22, color: AppColors.primary),
+              AppIcon(t.iconName, size: 22, color: activeColor),
               count,
             ),
             label: t.label,

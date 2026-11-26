@@ -21,15 +21,12 @@ Future<T?> showAppBottomSheet<T>({
       context: context,
       barrierDismissible: isDismissible,
       builder: (ctx) => Material(
-        color: Colors.transparent,
-        child: Container(
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurface : Colors.white,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(AppSpacing.radiusLg),
-            ),
-          ),
-          child: SafeArea(
+        color: isDark ? AppColors.darkSurface : Colors.white,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(20),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: SafeArea(
             top: false,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -91,7 +88,6 @@ Future<T?> showAppBottomSheet<T>({
               ],
             ),
           ),
-        ),
       ),
     );
   }

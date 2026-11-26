@@ -80,8 +80,11 @@ void main() {
     await tester.tap(find.text('保存名称'));
     await tester.pumpAndSettle();
     h.helper.whenGet('/projects/11', projectJson(name: '新版项目'));
-    await tester.tap(
-        find.byWidgetPredicate((w) => w is AppIcon && w.name == 'back').first);
+    await tester.tap(find
+        .byWidgetPredicate(
+          (w) => w is AppIcon && (w.name == 'chevron-left' || w.name == 'back'),
+        )
+        .first);
     await tester.pumpAndSettle();
     expect(find.text('新版项目'), findsWidgets);
     expect(find.text('智能客服 2.0'), findsNothing);

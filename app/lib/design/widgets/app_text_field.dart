@@ -126,6 +126,13 @@ class _AppTextFieldState extends State<AppTextField> {
     );
 
     if (isIos) {
+      final accent = isDark ? AppColors.darkPrimary : AppColors.primary;
+      final danger = isDark ? AppColors.darkDanger : AppColors.danger;
+      final fillColor = isDark
+          ? AppColors.darkSurfaceVariant
+          : const Color(0x16767680);
+      final hasSuffix = clearBtn != null || widget.suffix != null;
+
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -145,9 +152,8 @@ class _AppTextFieldState extends State<AppTextField> {
               ),
             ),
           ],
-          CupertinoTextField(
+          TextFormField(
             controller: _effectiveController,
-            placeholder: widget.placeholder,
             obscureText: widget.obscureText,
             keyboardType: widget.keyboardType,
             textInputAction: widget.textInputAction,
@@ -156,29 +162,59 @@ class _AppTextFieldState extends State<AppTextField> {
             enabled: widget.enabled,
             autofocus: widget.autofocus,
             onChanged: widget.onChanged,
-            onSubmitted: widget.onSubmitted,
-            prefix: widget.prefix != null
-                ? Padding(
-                    padding: const EdgeInsets.only(left: AppSpacing.md),
-                    child: widget.prefix,
-                  )
-                : null,
-            suffix: suffixWidget,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            onFieldSubmitted: widget.onSubmitted,
+            cursorColor: accent,
             style: TextStyle(
               fontSize: 15,
               color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
             ),
-            placeholderStyle: TextStyle(
-              fontSize: 15,
-              color: isDark ? AppColors.darkTextTertiary : AppColors.textTertiary,
-            ),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurfaceVariant : const Color(0xFFF1F3F5),
-              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-              border: widget.errorText != null
-                  ? Border.all(color: AppColors.danger, width: 1.5)
+            decoration: InputDecoration(
+              hintText: widget.placeholder,
+              hintStyle: TextStyle(
+                fontSize: 15,
+                color: isDark
+                    ? AppColors.darkTextTertiary
+                    : AppColors.textTertiary,
+              ),
+              prefixIcon: widget.prefix != null
+                  ? Padding(
+                      padding: const EdgeInsets.only(left: 12, right: 6),
+                      child: widget.prefix,
+                    )
                   : null,
+              prefixIconConstraints:
+                  const BoxConstraints(minWidth: 0, minHeight: 0),
+              suffixIcon: hasSuffix ? suffixWidget : null,
+              suffixIconConstraints:
+                  const BoxConstraints(minWidth: 0, minHeight: 0),
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              filled: true,
+              fillColor: fillColor,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                borderSide: widget.errorText != null
+                    ? BorderSide(color: danger, width: 1.5)
+                    : BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                borderSide: widget.errorText != null
+                    ? BorderSide(color: danger, width: 1.5)
+                    : BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                borderSide: BorderSide(
+                  color: widget.errorText != null ? danger : accent,
+                  width: 1.5,
+                ),
+              ),
+              disabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                borderSide: BorderSide.none,
+              ),
             ),
           ),
           if (widget.errorText != null) ...[
@@ -186,7 +222,7 @@ class _AppTextFieldState extends State<AppTextField> {
               padding: const EdgeInsets.only(left: 4, top: 4),
               child: Text(
                 widget.errorText!,
-                style: const TextStyle(fontSize: 12, color: AppColors.danger),
+                style: TextStyle(fontSize: 12, color: danger),
               ),
             ),
           ],

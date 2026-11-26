@@ -42,16 +42,16 @@ const SidebarImpl: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Left Sidebar */}
-      <aside className="fixed left-0 top-16 h-[calc(100vh-64px)] w-[280px] bg-surface dark:bg-surface-container-lowest border-r border-surface-variant dark:border-outline-variant hidden md:flex flex-col py-6 px-4 gap-2 z-40 transition-ink-colors shadow-sm dark:shadow-none">
-        <div className="mb-4 px-2 space-y-4">
-          <h2 className="text-base font-medium text-on-surface  tabular-nums">
+      {/* Desktop Left Sidebar - macOS Frosted Glass */}
+      <aside className="fixed left-0 top-16 h-[calc(100vh-64px)] w-[280px] bg-[#f5f5f7]/88 dark:bg-[#1c1c1e]/88 backdrop-blur-xl border-r border-outline-variant hidden md:flex flex-col py-5 px-3.5 gap-1.5 z-40 transition-ink-colors">
+        <div className="mb-3 px-2.5 space-y-1">
+          <h2 className="text-[13px] font-semibold tracking-wide text-on-surface-variant/85 tabular-nums">
             {t.projectSpace}
           </h2>
-          <p className="text-xs text-on-surface-variant mt-1">{t.appSubtitle}</p>
+          <p className="text-xs text-on-surface-variant/75">{t.appSubtitle}</p>
         </div>
 
-        <nav className="flex flex-col gap-1 flex-grow overflow-y-auto">
+        <nav className="flex flex-col gap-0.5 flex-grow overflow-y-auto">
           {primaryNavItems.map((item) => {
             const isActive = primaryActive(item.id);
             return (
@@ -59,15 +59,15 @@ const SidebarImpl: React.FC<SidebarProps> = ({
                 key={item.id}
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => onSelectView(item.id)}
-                className={`flex items-center gap-3 px-3 h-9 rounded-[var(--radius-ink-control)] transition-ink-colors font-medium text-sm ${
+                className={`flex items-center gap-3 px-3 h-9 rounded-[10px] transition-all font-medium text-[14px] ${
                   isActive
-                    ? 'text-primary dark:text-primary bg-surface-container-high dark:bg-surface-container-high ring-1 ring-inset ring-primary/20'
-                    : 'text-on-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-container-high hover:text-on-surface'
+                    ? 'text-primary bg-primary/12 dark:bg-primary/20'
+                    : 'text-on-surface-variant hover:bg-black/[0.045] dark:hover:bg-white/[0.07] hover:text-on-surface'
                 }`}
               >
                 <span
                   aria-hidden="true"
-                  className="material-symbols-outlined text-[18px]"
+                  className="material-symbols-outlined text-[19px]"
                   style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
                 >
                   {item.icon}
@@ -80,10 +80,10 @@ const SidebarImpl: React.FC<SidebarProps> = ({
           <button
             onClick={() => setShowMoreGroup((prev) => !prev)}
             aria-expanded={showMoreGroup || isSecondaryActive}
-            className={`flex items-center gap-3 px-3 h-9 rounded-[var(--radius-ink-control)] transition-ink-colors font-medium text-sm ${
+            className={`mt-2 flex items-center gap-3 px-3 h-9 rounded-[10px] transition-all font-medium text-[13px] ${
               isSecondaryActive
-                ? 'text-primary dark:text-primary'
-                : 'text-on-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-container-high hover:text-on-surface'
+                ? 'text-primary'
+                : 'text-on-surface-variant hover:bg-black/[0.045] dark:hover:bg-white/[0.07] hover:text-on-surface'
             }`}
           >
             <span aria-hidden="true" className="material-symbols-outlined text-[18px]">more_horiz</span>
@@ -100,10 +100,10 @@ const SidebarImpl: React.FC<SidebarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => onSelectView(item.id)}
-                className={`flex items-center gap-3 pl-8 pr-4 h-9 rounded-[var(--radius-ink-control)] transition-ink-colors font-medium text-sm ${
+                className={`flex items-center gap-3 pl-8 pr-3 h-9 rounded-[10px] transition-all font-medium text-[13px] ${
                     isActive
-                      ? 'text-primary dark:text-primary bg-surface-container-high dark:bg-surface-container-high ring-1 ring-inset ring-primary/20'
-                      : 'text-on-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-container-high hover:text-on-surface'
+                      ? 'text-primary bg-primary/12 dark:bg-primary/20'
+                      : 'text-on-surface-variant hover:bg-black/[0.045] dark:hover:bg-white/[0.07] hover:text-on-surface'
                   }`}
                 >
                   <span
@@ -120,10 +120,10 @@ const SidebarImpl: React.FC<SidebarProps> = ({
         </nav>
 
         {/* New Task Button */}
-        <div className="mt-auto pt-4">
+        <div className="mt-auto pt-3">
           <button
             onClick={onOpenNewTask}
-            className="w-full flex items-center justify-center gap-2 bg-surface-container text-on-surface border border-outline-variant py-3 rounded-[var(--radius-ink-control)] font-medium text-sm hover:bg-surface-container-high transition-ink-colors tabular-nums"
+            className="w-full flex items-center justify-center gap-2 bg-primary text-on-primary py-2.5 rounded-[12px] font-medium text-sm hover:opacity-92 active:scale-[0.99] transition-all shadow-[0_2px_10px_rgba(0,122,255,0.22)] tabular-nums"
           >
             <span aria-hidden="true" className="material-symbols-outlined text-[18px]">add</span>
             <span>{t.newTask}</span>

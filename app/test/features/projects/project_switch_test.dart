@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:worktodo_app/design/design.dart';
@@ -39,8 +40,8 @@ void main() {
       expect(find.text('全部项目'), findsOneWidget);
       expect(find.text('智能客服 2.0'), findsOneWidget);
       expect(find.text('数据中台'), findsOneWidget);
-      // 当前项目右侧显示对勾
-      expect(find.byIcon(Icons.check), findsOneWidget);
+      // 当前项目右侧显示苹果对勾
+      expect(find.byIcon(CupertinoIcons.check_mark), findsOneWidget);
     });
 
     testWidgets('点击其他项目后更新全局当前项目并提示', (tester) async {
@@ -96,7 +97,7 @@ void main() {
       );
 
       await harness.pumpScreen(tester, const ProjectSwitchScreen());
-      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.tap(find.byIcon(CupertinoIcons.refresh));
       await tester.pumpAndSettle();
 
       expect(auth.projects.length, 2);

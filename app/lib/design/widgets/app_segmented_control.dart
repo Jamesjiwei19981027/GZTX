@@ -26,7 +26,50 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
     final isIos = isCupertinoPlatform(context);
 
     if (isIos) {
-      // iOS: 胶囊式分段器
+      final isDark = isDarkMode(context);
+      final bgColor = isDark
+          ? AppColors.darkSurfaceVariant
+          : const Color(0x1F767680);
+      final thumbColor = isDark ? AppColors.darkSurface : Colors.white;
+
+      if (segments.isEmpty) {
+        return const SizedBox.shrink();
+      }
+
+      if (segments.length < 2) {
+        final onlyEntry = segments.entries.first;
+        return Container(
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: thumbColor,
+              borderRadius: BorderRadius.circular(7),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x14000000),
+                  blurRadius: 3,
+                  offset: Offset(0, 1),
+                ),
+              ],
+            ),
+            child: Text(
+              onlyEntry.value,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+              ),
+            ),
+          ),
+        );
+      }
+
+      // Apple 原生胶囊式分段器
       final children = segments.map((key, text) {
         return MapEntry(
           key,
@@ -37,7 +80,7 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: selectedValue == key ? FontWeight.w600 : FontWeight.w500,
-                color: isDarkMode(context)
+                color: isDark
                     ? AppColors.darkTextPrimary
                     : AppColors.textPrimary,
               ),
@@ -52,10 +95,8 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
         onValueChanged: (val) {
           if (val != null) onValueChanged(val);
         },
-        backgroundColor: isDarkMode(context)
-            ? AppColors.darkSurfaceVariant
-            : const Color(0xFFE5E7EB),
-        thumbColor: isDarkMode(context) ? AppColors.darkSurface : Colors.white,
+        backgroundColor: bgColor,
+        thumbColor: thumbColor,
       );
     }
 
