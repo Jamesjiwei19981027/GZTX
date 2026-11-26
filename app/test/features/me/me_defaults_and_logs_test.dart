@@ -113,8 +113,9 @@ void main() {
       expect(find.text('低优先级'), findsOneWidget);
       expect(find.text('工作'), findsOneWidget);
       expect(find.text('个人'), findsOneWidget);
-      // 服务端默认优先级为 1（中），对应勾选图标 1 个 + 分类未选
-      expect(find.byIcon(Icons.check), findsOneWidget);
+      // 优先级与分类各显示一个当前选项。
+      expect(find.text('无默认分类'), findsOneWidget);
+      expect(find.byIcon(Icons.check), findsNWidgets(2));
     });
 
     testWidgets('选择优先级与分类后保存到 ui-prefs', (tester) async {
@@ -135,6 +136,12 @@ void main() {
       expect((put.body as Map)['task_default_priority'], 2);
       expect((put.body as Map)['task_default_category_id'], 6);
       expect(find.text('任务默认值已保存并应用'), findsOneWidget);
+      await tester.tap(find.text('无默认分类'));
+      await tester.tap(find.text('保存任务默认配置'));
+      await tester.pumpAndSettle();
+      final cleared = harness.lastRequest('PUT', '/users/me/ui-prefs').body as Map;
+      expect(cleared.containsKey('task_default_category_id'), isTrue);
+      expect(cleared['task_default_category_id'], isNull);
     });
 
     testWidgets('保存失败显示错误提示', (tester) async {

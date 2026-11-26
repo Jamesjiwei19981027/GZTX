@@ -327,8 +327,10 @@ class _AxisPersonFormState extends State<AxisPersonForm> {
           onTap: _pickSupervisor,
         ),
         const SizedBox(height: AppSpacing.lg),
-        const AxisInfoBanner(
-          text: '新增人员会建立人轴关系，并同步其项目内汇报智能体绑定。人员最多四层。',
+        AxisInfoBanner(
+          text: widget.node == null
+              ? '保存后建立人员分工与汇报关系，最多支持四层人员。'
+              : '保存后更新此人的岗位和直属上级。',
         ),
         const SizedBox(height: AppSpacing.xl),
         AppButton(

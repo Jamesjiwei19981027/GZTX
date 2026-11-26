@@ -29,6 +29,7 @@ void main() {
         widget: harness.withProvider(
           ReportHubScreen(
             api: harness.api,
+            userId: ReportsTestFixtures.supervisorUserId,
             projectId: ReportsTestFixtures.projectId,
             projectName: 'AI 协同平台',
             projects: const [

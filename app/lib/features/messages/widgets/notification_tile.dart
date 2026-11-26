@@ -15,11 +15,15 @@ class NotificationTile extends StatelessWidget {
     required this.item,
     required this.onTap,
     this.onDetails,
+    this.projectName,
+    this.onProcess,
   });
 
   final CollabNotification item;
   final VoidCallback onTap;
   final VoidCallback? onDetails;
+  final VoidCallback? onProcess;
+  final String? projectName;
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +80,7 @@ class NotificationTile extends StatelessWidget {
       ],
     );
 
-    final body = Text(
+    final preview = Text(
       item.bodyText.trim().isEmpty ? '无详细内容' : item.bodyText,
       maxLines: 3,
       overflow: TextOverflow.ellipsis,
@@ -86,6 +90,15 @@ class NotificationTile extends StatelessWidget {
         color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
       ),
     );
+
+    final body =
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (projectName != null)
+        Text(projectName!, style: Theme.of(context).textTheme.labelMedium),
+      preview,
+      if (onProcess != null)
+        TextButton(onPressed: onProcess, child: const Text('去处理'))
+    ]);
 
     final leading = Stack(
       clipBehavior: Clip.none,

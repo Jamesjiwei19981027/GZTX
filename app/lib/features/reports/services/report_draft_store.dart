@@ -12,12 +12,16 @@ class ReportDraft {
   const ReportDraft({
     required this.summary,
     this.draftReportId,
+    this.completed,
+    this.inProgress,
     required this.updatedAt,
     required this.projectId,
     required this.userId,
   });
 
   final String summary;
+  final String? completed;
+  final String? inProgress;
   final int? draftReportId;
   final String updatedAt;
   final int projectId;
@@ -27,6 +31,8 @@ class ReportDraft {
 
   factory ReportDraft.fromJson(Map<String, dynamic> json) {
     return ReportDraft(
+      completed: json['completed'] as String?,
+      inProgress: json['in_progress'] as String?,
       summary: (json['summary'] as String?) ?? '',
       draftReportId: (json['draftReportId'] as num?)?.toInt(),
       updatedAt: (json['updatedAt'] as String?) ?? '',
@@ -37,6 +43,8 @@ class ReportDraft {
 
   Map<String, dynamic> toJson() => {
         'summary': summary,
+        if (completed != null) 'completed': completed,
+        if (inProgress != null) 'in_progress': inProgress,
         'draftReportId': draftReportId,
         'updatedAt': updatedAt,
         'projectId': projectId,
@@ -86,6 +94,8 @@ class ReportDraftStore {
     required int projectId,
     required String summary,
     int? draftReportId,
+    String? completed,
+    String? inProgress,
   }) async {
     final key = buildKey(userId: userId, projectId: projectId);
     try {
@@ -97,6 +107,8 @@ class ReportDraftStore {
       }
       final draft = ReportDraft(
         summary: trimmed,
+        completed: completed,
+        inProgress: inProgress,
         draftReportId: draftReportId,
         updatedAt: DateTime.now().toUtc().toIso8601String(),
         projectId: projectId,
@@ -108,6 +120,26 @@ class ReportDraftStore {
       debugPrint('ReportDraftStore.save 写入草稿失败($key): $error');
       return false;
     }
+  }
+
+  Future<bool> appendProgress({
+    required int userId,
+    required int projectId,
+    required String text,
+  }) async {
+    final draft = await load(userId: userId, projectId: projectId);
+    final completed = [draft?.completed ?? draft?.summary ?? '', text.trim()]
+        .where((value) => value.isNotEmpty)
+        .join('\n\n');
+    final inProgress = draft?.inProgress ?? '';
+    return save(
+        userId: userId,
+        projectId: projectId,
+        completed: completed,
+        inProgress: inProgress,
+        summary:
+            [completed, inProgress].where((s) => s.isNotEmpty).join('\n\n'),
+        draftReportId: draft?.draftReportId);
   }
 
   Future<void> clear({required int userId, required int projectId}) async {

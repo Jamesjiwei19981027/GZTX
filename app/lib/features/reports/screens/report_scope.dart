@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../../core/auth/auth_provider.dart';
 import '../../../core/models/project.dart';
 import '../widgets/report_ui.dart';
+import '../models/report_models.dart';
 
 /// 页面参数兜底：路由显式传值优先，其次读取全局登录态。
 ///
@@ -25,6 +26,28 @@ class ReportScope {
   static String projectName(BuildContext context, String? override) {
     if (override != null && override.trim().isNotEmpty) return override.trim();
     return context.authStateRead.currentProject?.name ?? '未选择项目';
+  }
+
+  static bool canManageInbox(BuildContext context,
+      {required int projectId,
+      required int userId,
+      required bool? permission,
+      required List<ReportAgentBinding> bindings,
+      required List<ReportMember> members,
+      required List<AgentReport> inbox}) {
+    if (inbox.isNotEmpty) return true;
+    if (permission != null) return permission;
+    const roles = {'pm', 'owner', 'admin', 'manager'};
+    if (members.any((m) =>
+            m.userId == userId && roles.contains(m.role?.toLowerCase())) ||
+        bindings.any((b) => b.userId == userId && b.isProjectAgent)) {
+      return true;
+    }
+    final auth = context.authStateRead;
+    return [
+      ...auth.projects,
+      if (auth.currentProject != null) auth.currentProject!
+    ].any((p) => p.id == projectId && roles.contains(p.role?.toLowerCase()));
   }
 
   static List<ProjectOption> projectOptions(

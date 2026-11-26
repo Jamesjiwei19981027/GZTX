@@ -377,7 +377,7 @@ class ApiClient {
         message,
         statusCode: res.statusCode,
         code: bizCode,
-        detail: payload['detail'],
+        detail: payload['detail'] ?? payload['data'],
       );
     }
 

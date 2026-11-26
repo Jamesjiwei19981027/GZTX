@@ -89,8 +89,9 @@ void main() {
     await tester.pumpWidget(h.wrap(WorkTaskEditScreen(
         api: WorkApi(h.authState.api), authState: h.authState)));
     await tester.pumpAndSettle();
-    final control = tester
-        .widget<DropdownButton<int>>(find.byType(DropdownButton<int>).first);
+    final priority = find.widgetWithText(DropdownButton<int>, '高优先级');
+    expect(priority, findsOneWidget);
+    final control = tester.widget<DropdownButton<int>>(priority);
     expect(control.value, 2);
   });
 
@@ -218,6 +219,11 @@ void main() {
 
   testWidgets('WR-30 上传材料带上原项目和已输入说明并可返回', (tester) async {
     final h = await ReportsTestHarness.create();
+    h.helper.whenGet('/reports/my', {'items': [
+      {...ReportsTestFixtures.submittedReportJson,
+        'status': 'revision_required',
+        'review': {'decision': 'returned', 'comment': '请补充验收依据。'}}
+    ]}, query: {'project_id': '10'});
     await tester.pumpWidget(h.wrapRouted(
       ReportReviewScreen(
           api: h.api, projectId: 10, mode: ReportReviewMode.followup),
@@ -239,6 +245,9 @@ void main() {
     await tester.tap(find.text('上传材料'));
     await tester.pumpAndSettle();
     expect(find.text('10|验收清单已补齐'), findsOneWidget);
+    GoRouter.of(tester.element(find.text('10|验收清单已补齐'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('验收清单已补齐'), findsOneWidget);
   });
 
   testWidgets('WR-16 从指定草稿详情恢复任务和材料快照', (tester) async {
@@ -302,11 +311,17 @@ void main() {
   testWidgets('WR-30 无节点的汇报追问可选择本项目事项并带说明提交材料', (tester) async {
     MeTestHarness.useTallSurface(tester);
     final h = await ReportsTestHarness.create();
+    h.helper.whenGet('/reports/my', {'items': [
+      {...ReportsTestFixtures.submittedReportJson,
+        'status': 'revision_required',
+        'review': {'decision': 'returned', 'comment': '请提供验收清单。'}}
+    ]}, query: {'project_id': '10'});
     h.helper.whenGet('/projects/10/tree', {
       'nodes': [
         {
           'id': 21,
           'title': '验收负责人',
+          'node_type_key': 'person',
           'children': [
             {
               'id': 22,

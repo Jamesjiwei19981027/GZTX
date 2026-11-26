@@ -96,11 +96,25 @@ class _WikiScreenState extends State<WikiScreen> {
 
   Future<void> _generateDraft() async {
     final catalog = _catalog;
-    final material = catalog?.preferredMaterial;
-    if (material == null) {
+    final candidates = catalog?.materials ?? const <WikiMaterial>[];
+    if (!candidates.any((item) => item.canGenerate)) {
       setState(() => _generateError = '暂无可用于整理知识的有效材料，请先在责任事项下提交材料');
       return;
     }
+    final material = await showAppBottomSheet<WikiMaterial>(
+        context: context,
+        title: '选择整理材料',
+        builder: (sheetContext) => ListView(shrinkWrap: true, children: [
+              for (final item in candidates)
+                ListTile(
+                    title: Text(item.title),
+                    subtitle: Text(item.statusLabel),
+                    enabled: item.canGenerate,
+                    onTap: item.canGenerate
+                        ? () => Navigator.pop(sheetContext, item)
+                        : null),
+            ]));
+    if (material == null || !mounted) return;
     setState(() {
       _generating = true;
       _generateError = null;
@@ -289,7 +303,7 @@ class _WikiScreenState extends State<WikiScreen> {
           for (var index = 0; index < pages.length; index++) ...[
             if (index > 0) EvidenceSectionTitle(pages[index].title),
             EvidenceCard(
-              child: Text(
+              child: WikiMarkdown(
                 (pages[index].bodyText ?? '').trim().isEmpty
                     ? '本页暂无正文内容'
                     : pages[index].bodyText!.trim(),
@@ -502,7 +516,14 @@ class _WikiScreenState extends State<WikiScreen> {
             children: [
               Expanded(
                 child: Text(
-                  '${hit.sourceLabel} #${hit.sourceId}',
+                  switch (hit.sourceType) {
+                    'evidence_file' => '材料附件',
+                    'wiki_entry' => '项目知识',
+                    'evidence' || 'evidence_package' => '证据材料',
+                    _ => '检索结果'
+                  },
+                  key: ValueKey(
+                      'knowledge-hit-${hit.sourceType}-${hit.sourceId}'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

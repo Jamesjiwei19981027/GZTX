@@ -41,6 +41,21 @@ void main() {
     );
   });
 
+  testWidgets('全部项目下按用户选择加载人轴', (tester) async {
+    final harness = await AxisTestHarness.create();
+    harness.authState.selectAllProjects();
+    await tester.pumpWidget(harness.wrap(AxisRootScreen(api: harness.api, authState: harness.authState)));
+    await tester.pumpAndSettle();
+    expect(find.text('选择项目查看人轴'), findsOneWidget);
+    expect(harness.helper.history.where((r) => r.url.path.endsWith('/tree')), isEmpty);
+    await tester.tap(find.text('选择项目'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(harness.authState.projects.first.name));
+    await tester.pumpAndSettle();
+    expect(harness.authState.currentProject?.id, AxisTestHarness.projectId);
+    expect(harness.helper.history.where((r) => r.url.path.endsWith('/tree')), isNotEmpty);
+  });
+
   testWidgets('有项目时加载“我的职责”：直属领导、我、责任事项', (tester) async {
     tester.view.physicalSize = const Size(430, 1200);
     tester.view.devicePixelRatio = 1.0;

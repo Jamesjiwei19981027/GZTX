@@ -112,10 +112,11 @@ class _MeBillingHelpScreenState extends State<MeBillingHelpScreen> {
                                 : _privacy!.retention,
                           ),
                           // 接口返回的是内部路径，不能直接展示给用户
-                          const MeInfoRow(
-                            label: '数据导出',
-                            value: '在「账号与安全 → 注销此账号」页导出为文件',
-                          ),
+                          MeListRow(
+                              title: '导出我的数据',
+                              subtitle: '保存或分享个人数据文件',
+                              icon: 'folder',
+                              onTap: () => context.push('/me/export')),
                           const MeInfoRow(
                             label: '账号注销',
                             value: '在「账号与安全 → 注销此账号」中操作',

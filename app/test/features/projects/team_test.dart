@@ -34,11 +34,11 @@ void main() {
       expect(find.text('成员列表 (2)'), findsOneWidget);
       expect(find.text('王宁'), findsOneWidget);
       expect(find.text('@wangning'), findsOneWidget);
-      expect(find.text('PM 负责人'), findsOneWidget);
+      expect(find.text('项目负责人'), findsOneWidget);
       expect(find.text('林悦'), findsOneWidget);
       expect(find.text('成员'), findsOneWidget);
       expect(find.text('全部 (2)'), findsOneWidget);
-      expect(find.text('管理员 / PM (1)'), findsOneWidget);
+      expect(find.text('负责人 / 管理员 (1)'), findsOneWidget);
       expect(find.text('业务成员 (1)'), findsOneWidget);
     });
 
@@ -68,7 +68,7 @@ void main() {
       registerTeamMocks(harness);
 
       await harness.pumpScreen(tester, const TeamScreen(projectId: 11));
-      await tester.tap(find.text('管理员 / PM (1)'));
+      await tester.tap(find.text('负责人 / 管理员 (1)'));
       await tester.pumpAndSettle();
 
       expect(find.text('王宁'), findsOneWidget);
@@ -166,7 +166,7 @@ void main() {
       // 现任成员只剩王宁，已退出的林悦不参与角色统计
       expect(find.text('成员列表 (1)'), findsOneWidget);
       expect(find.text('全部 (1)'), findsOneWidget);
-      expect(find.text('管理员 / PM (1)'), findsOneWidget);
+      expect(find.text('负责人 / 管理员 (1)'), findsOneWidget);
       expect(find.text('业务成员 (0)'), findsOneWidget);
       expect(find.text('已退出成员 (1)'), findsOneWidget);
       expect(find.text('已退出'), findsOneWidget);

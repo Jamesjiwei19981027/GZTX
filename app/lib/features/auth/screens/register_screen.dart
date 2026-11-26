@@ -36,6 +36,7 @@ class RegisterScreen extends StatefulWidget {
 
 class _RegisterScreenState extends State<RegisterScreen> {
   final TextEditingController _username = TextEditingController();
+  final _nickname = TextEditingController();
   final TextEditingController _email = TextEditingController();
   final TextEditingController _emailCode = TextEditingController();
   final TextEditingController _phone = TextEditingController();
@@ -68,6 +69,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   void dispose() {
+    _nickname.dispose();
     _username.dispose();
     _email.dispose();
     _emailCode.dispose();
@@ -144,9 +146,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         _phoneCountdown.start(result.resendAfterSeconds);
       }
       setState(() {
-        _hint = result.debugCode != null
-            ? '${channel.label}验证码已发送（调试码: ${result.debugCode}）'
-            : '${channel.label}验证码已发送';
+        _hint = '${channel.label}验证码已发送';
       });
     } catch (e) {
       if (!mounted) return;
@@ -167,6 +167,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     final phoneError = AuthValidators.validateOptionalPhone(_phone.text);
     if (phoneError != null) return phoneError;
+    if (_phone.text.trim().isNotEmpty &&
+        !RegExp(r'^\d{6}$').hasMatch(_phoneCode.text.trim())) {
+      return '请输入 6 位短信验证码';
+    }
 
     final passwordError = AuthValidators.validatePassword(_password.text);
     if (passwordError != null) return passwordError;
@@ -201,7 +205,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
         emailCode: _emailCode.text.trim(),
         phone: _phone.text.trim(),
         phoneCode: _phoneCode.text.trim(),
-        nickname: username,
+        nickname:
+            _nickname.text.trim().isEmpty ? username : _nickname.text.trim(),
         inviteToken: _resolveInviteToken(),
       );
       if (!mounted) return;
@@ -273,6 +278,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   placeholder: '字母、数字或下划线',
                   textInputAction: TextInputAction.next,
                   prefix: const AppIcon('user', size: 18),
+                  enabled: !_busy,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                AppTextField(
+                  key: const ValueKey('register-nickname'),
+                  controller: _nickname,
+                  label: '姓名或昵称（可选）',
+                  placeholder: '同事将看到这个名字',
+                  textInputAction: TextInputAction.next,
                   enabled: !_busy,
                 ),
                 const SizedBox(height: AppSpacing.lg),
@@ -368,6 +382,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   key: const ValueKey('register-confirm'),
                   controller: _confirm,
                   label: '确认密码',
+                  errorText: _confirm.text.isNotEmpty &&
+                          _password.text != _confirm.text
+                      ? '两次输入的密码不一致'
+                      : null,
                   placeholder: '再次输入密码',
                   obscureText: _obscurePassword,
                   textInputAction: TextInputAction.done,

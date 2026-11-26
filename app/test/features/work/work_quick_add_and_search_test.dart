@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:worktodo_app/design/design.dart';
+import 'package:worktodo_app/features/work/data/work_models.dart';
 import 'package:worktodo_app/features/work/screens/work_chat_extract_screen.dart';
 import 'package:worktodo_app/features/work/screens/work_quick_add_screen.dart';
 import 'package:worktodo_app/features/work/screens/work_search_screen.dart';
@@ -31,8 +32,8 @@ void main() {
 
       // 输入待办内容并提交
       await tester.enterText(
-        find.widgetWithText(AppTextField, '输入待办事项…'),
-        '下午 3 点联调支付接口',
+        find.byType(TextField),
+        '明天 15:00 联调支付接口 #重点',
       );
       await tester.pump();
 
@@ -41,7 +42,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(seconds: 3));
 
-      expect(harness.api.tasks.any((t) => t.title == '下午 3 点联调支付接口'), isTrue);
+      expect(harness.api.tasks.any((t) => t.title == '联调支付接口'), isTrue);
+      expect(harness.api.lastCreatedBody?['due_date'],
+          TaskTime.toApiDueDate(TaskTime.shiftDay(TaskTime.todayKey(), 1), '15:00'));
+      expect(harness.api.lastCreatedBody?['tag_ids'], [11]);
       expect(harness.api.lastCreatedBody?['linked_readonly'], isFalse);
     });
   });
@@ -124,13 +128,20 @@ void main() {
       expect(find.text('周三上午组织产品评审会议'), findsOneWidget);
       expect(find.text('确认创建任务'), findsOneWidget);
 
-      // 点击确认入库
+      await tester.enterText(
+          find.widgetWithText(TextField, '周三上午组织产品评审会议'), '周四下午组织产品评审会议');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, -450));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.widgetWithText(AppButton, '确认创建任务'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(AppButton, '确认创建任务'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(seconds: 3));
 
-      expect(harness.api.tasks.any((t) => t.title == '周三上午组织产品评审会议'), isTrue);
+      expect(harness.api.tasks.any((t) => t.title == '周四下午组织产品评审会议'), isTrue);
       expect(harness.api.lastCreatedBody?['linked_readonly'], isFalse);
     });
 

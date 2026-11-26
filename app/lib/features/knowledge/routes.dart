@@ -12,7 +12,12 @@ final List<RouteBase> knowledgeRoutes = [
       GoRoute(
         path: 'chat',
         name: 'knowledge-chat',
-        builder: (context, state) => const AgentChatScreen(knowledgeMode: true),
+        builder: (context, state) => AgentChatScreen(
+            knowledgeMode: true,
+            projectId:
+                int.tryParse(state.uri.queryParameters['projectId'] ?? ''),
+            contextNoteId:
+                int.tryParse(state.uri.queryParameters['noteId'] ?? '')),
       ),
     ],
   ),

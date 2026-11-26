@@ -65,13 +65,16 @@ class WorkApi {
     return WorkTask.fromJson(_asMap(data));
   }
 
-  Future<void> completeTask(int id) async {
-    await _client.patch('/tasks/$id/complete', body: const <String, dynamic>{});
+  /// 重复任务完成后，服务可能同时返回下一次任务。
+  Future<WorkTask?> completeTask(int id) async {
+    final data = await _client.patch('/tasks/$id/complete', body: const <String, dynamic>{});
+    final next = _asMap(data)['next_instance'];
+    return next is Map && next['id'] is num ? WorkTask.fromJson(_asMap(next)) : null;
   }
 
   Future<void> uncompleteTask(int id) async {
-    await _client.patch('/tasks/$id/uncomplete',
-        body: const <String, dynamic>{});
+    await _client
+        .patch('/tasks/$id/uncomplete', body: const <String, dynamic>{});
   }
 
   Future<void> deleteTask(int id) async {
@@ -87,44 +90,34 @@ class WorkApi {
   }
 
   Future<WorkTask> restoreTask(int id) async {
-    final data =
-        await _client.post('/tasks/$id/restore', body: const <String, dynamic>{});
+    final data = await _client
+        .post('/tasks/$id/restore', body: const <String, dynamic>{});
     return WorkTask.fromJson(_asMap(data));
   }
 
-  /// 批量完成：后端只完成本人名下、可编辑的任务，只读投影任务单独计数跳过
-  Future<BatchCompleteResult> batchComplete(List<int> ids) async {
-    final data = await _client.patch(
-      '/tasks/batch/complete',
-      body: {'task_ids': ids},
-    );
-    final map = _asMap(data);
-    return BatchCompleteResult(
-      completed: (map['completed_count'] as num?)?.toInt() ?? 0,
-      skippedReadonly: (map['skipped_readonly'] as num?)?.toInt() ?? 0,
-    );
+  Future<void> purgeTrash({int? taskId}) async {
+    await _client
+        .delete(taskId == null ? '/tasks/trash' : '/tasks/trash/$taskId');
   }
 
-  Future<int> batchReschedule(List<int> ids, String dueDate) async {
-    final data = await _client.patch(
-      '/tasks/batch/reschedule',
-      body: {'task_ids': ids, 'due_date': dueDate},
-    );
-    return (_asMap(data)['updated_count'] as num?)?.toInt() ?? 0;
+  Future<BatchTaskResult> batchComplete(List<int> ids) async {
+    final data =
+        await _client.patch('/tasks/batch/complete', body: {'task_ids': ids});
+    return BatchTaskResult.fromJson(_asMap(data), 'completed');
   }
 
-  /// 批量删除。
-  ///
-  /// 底座 `ApiClient.delete` 暂不支持请求体，后端 `DELETE /tasks/batch` 需要
-  /// `{task_ids: [...]}`，因此这里逐条调用单条软删除接口（语义等价，均为软删）。
-  /// 已提交共享改动申请：给 `ApiClient.delete` 增加 `body` 参数。
-  Future<int> batchDelete(List<int> ids) async {
-    var deleted = 0;
-    for (final id in ids) {
-      await deleteTask(id);
-      deleted++;
-    }
-    return deleted;
+  Future<BatchTaskResult> batchReschedule(List<int> ids, String dueDate) async {
+    final data = await _client.patch('/tasks/batch/reschedule', body: {
+      'task_ids': ids,
+      'due_date': dueDate,
+      'tz_offset_minutes': timezoneOffsetMinutes,
+    });
+    return BatchTaskResult.fromJson(_asMap(data), 'updated');
+  }
+
+  Future<BatchTaskResult> batchDelete(List<int> ids) async {
+    final data = await _client.delete('/tasks/batch', body: {'task_ids': ids});
+    return BatchTaskResult.fromJson(_asMap(data), 'deleted');
   }
 
   Future<List<TaskCategory>> listCategories() async {
@@ -132,6 +125,11 @@ class WorkApi {
     return _asList(data)
         .map((e) => TaskCategory.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+  }
+
+  Future<TaskTag> createTag(String name) async {
+    final data = await _client.post('/tags', body: {'name': name});
+    return TaskTag.fromJson(_asMap(data));
   }
 
   Future<List<TaskTag>> listTags() async {
@@ -166,13 +164,14 @@ class WorkApi {
   }
 
   Future<TaskStatsSummary> stats(String period, {int? projectId}) async {
-    final data = await _client.get('/tasks/stats', query: _statsQuery(period, projectId));
+    final data = await _client.get('/tasks/stats',
+        query: _statsQuery(period, projectId));
     return TaskStatsSummary.fromJson(_asMap(data));
   }
 
   Future<TaskTrend> trend(String period, {int? projectId}) async {
-    final data =
-        await _client.get('/tasks/stats/trend', query: _statsQuery(period, projectId));
+    final data = await _client.get('/tasks/stats/trend',
+        query: _statsQuery(period, projectId));
     return TaskTrend.fromJson(_asMap(data));
   }
 
@@ -197,8 +196,8 @@ class WorkApi {
     required int projectId,
     required String projectName,
   }) async {
-    final data =
-        await _client.get('/projects/$projectId/tree', query: {'format': 'nested'});
+    final data = await _client
+        .get('/projects/$projectId/tree', query: {'format': 'nested'});
     final nodes = _asMap(data)['nodes'];
     return ProjectProgressSummary.fromTree(
       projectId: projectId,
@@ -223,10 +222,32 @@ List<dynamic> _asList(dynamic value) {
   return const [];
 }
 
-/// 批量完成结果（对齐后端 `completed_count` / `skipped_readonly`）
-class BatchCompleteResult {
-  const BatchCompleteResult({required this.completed, required this.skippedReadonly});
+/// 缺少成功编号表示旧服务只返回计数，需要重新读取任务列表。
+class BatchTaskResult {
+  const BatchTaskResult({
+    required this.count,
+    this.successIds,
+    this.skippedIds = const {},
+    this.skippedReadonly = 0,
+  });
 
-  final int completed;
+  final int count;
+  final Set<int>? successIds;
+  final Set<int> skippedIds;
   final int skippedReadonly;
+
+  factory BatchTaskResult.fromJson(Map<String, dynamic> data, String action) {
+    Set<int>? readIds(dynamic value) => value is List
+        ? value.whereType<num>().map((id) => id.toInt()).toSet()
+        : null;
+    final skipped = readIds(data['skipped_task_ids']) ?? {};
+    final succeeded = readIds(data['${action}_ids'])?.difference(skipped);
+    return BatchTaskResult(
+      count:
+          succeeded?.length ?? (data['${action}_count'] as num?)?.toInt() ?? 0,
+      successIds: succeeded,
+      skippedIds: skipped,
+      skippedReadonly: (data['skipped_readonly'] as num?)?.toInt() ?? 0,
+    );
+  }
 }

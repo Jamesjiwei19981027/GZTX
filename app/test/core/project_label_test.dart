@@ -39,16 +39,16 @@ void main() {
       expect(projectLabelFor(auth, 30), '运营支持项目');
     });
 
-    test('都没命中退回编号：当前项目和列表都不匹配时返回“项目 #id”', () {
+    test('都没命中退回通用名称：当前项目和列表都不匹配时返回“所属项目”', () {
       final auth = _FakeAuthState(
         stubCurrentProject: p1,
         stubProjects: [p1, p2],
       );
-      expect(projectLabelFor(auth, 999), '项目 #999');
+      expect(projectLabelFor(auth, 999), '所属项目');
     });
 
-    test('auth 为 null：安全退回“项目 #id”且不报错', () {
-      expect(projectLabelFor(null, 123), '项目 #123');
+    test('auth 为 null：安全退回“所属项目”且不报错', () {
+      expect(projectLabelFor(null, 123), '所属项目');
     });
   });
 }

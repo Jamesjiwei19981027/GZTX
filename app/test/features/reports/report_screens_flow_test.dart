@@ -21,6 +21,44 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('AgentChatScreen 组件与交互测试', () {
+    testWidgets('笔记助手连续提问复用会话并在历史暂不可用时恢复本地对话', (tester) async {
+      final harness = await ReportsTestHarness.create();
+      harness.helper.whenPost(
+          '/agents/chat', {'session_id': 71, 'reply': '这条笔记记录了验收安排。'});
+      Widget chat() => harness.wrapRouted(AgentChatScreen(
+            api: harness.api,
+            companyId: 1,
+            projectId: 10,
+            userId: 11,
+            knowledgeMode: true,
+            contextNoteId: 42,
+            draftStore: harness.draftStore,
+          ));
+      await tester.pumpWidget(chat());
+      await tester.pumpAndSettle();
+      for (final question in ['这条笔记说了什么？', '谁负责验收？']) {
+        await tester.enterText(find.byType(TextField), question);
+        await tester.tap(find.bySemanticsLabel('发送'));
+        await tester.pumpAndSettle();
+      }
+      final sent = harness.helper.history
+          .where((r) => r.url.path.endsWith('/agents/chat'))
+          .toList();
+      expect(sent.first.body['session_id'], isNull);
+      expect(sent.last.body['session_id'], 71);
+      expect(sent.last.body['context_note_id'], 42);
+      expect(find.text('加入汇报草稿'), findsNothing);
+      expect(find.text('已记下本次进展'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(chat());
+      await tester.pumpAndSettle();
+      expect(find.text('谁负责验收？'), findsOneWidget);
+      expect(
+          harness.helper.history
+              .any((r) => r.url.path.endsWith('/agents/sessions/71/messages')),
+          isTrue);
+    });
+
     testWidgets('未选项目时展示选择项目提示与空状态', (tester) async {
       final harness = await ReportsTestHarness.create();
       await tester.pumpWidget(
@@ -37,7 +75,7 @@ void main() {
 
       expect(find.text('未选择项目'), findsOneWidget);
       expect(find.text('请选择具体项目'), findsOneWidget);
-      expect(find.text('智能体会话与上下文按项目隔离，请先切换到具体项目'), findsOneWidget);
+      expect(find.text('点上方选一个项目，继续和助手对话。'), findsOneWidget);
     });
 
     testWidgets('选定项目后展示隔离提示，并可发送对话接收回复', (tester) async {
@@ -97,6 +135,78 @@ void main() {
   });
 
   group('ReportEditorScreen 写汇报与直属领导判定测试', () {
+    testWidgets('退回待修改件按原记录重提，得到成功回执后不重复建汇报', (tester) async {
+      final harness = await ReportsTestHarness.create();
+      final returned = {
+        ...ReportsTestFixtures.submittedReportJson,
+        'status': 'revision_required',
+        'review': {'decision': 'returned', 'comment': '请补充验收结果'}
+      };
+      harness.helper.whenGet('/reports/my', {
+        'items': [returned]
+      }, query: {
+        'project_id': '10'
+      });
+      harness.helper.whenPost('/reports/501/submit', {
+        ...returned,
+        'status': 'submitted',
+        'summary_text': '验收完成',
+        'review': null
+      });
+      await tester.pumpWidget(harness.wrapRouted(ReportEditorScreen(
+          api: harness.api,
+          projectId: 10,
+          userId: 11,
+          initialDraftReportId: 501,
+          draftStore: harness.draftStore)));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '验收完成');
+      await tester.tap(find.text('确认提交'));
+      await tester.pumpAndSettle();
+      expect(
+          harness.helper.history
+              .where((r) => r.method == 'POST')
+              .map((r) => r.url.path),
+          ['/api/v1/reports/501/submit']);
+    });
+    testWidgets('旧服务返回原退回汇报时另存修订版，保留原记录和材料', (tester) async {
+      final h = await ReportsTestHarness.create();
+      final original = {
+        ...ReportsTestFixtures.submittedReportJson,
+        'review': {'decision': 'returned', 'comment': '请核对验收结论'}
+      };
+      h.helper.whenGet('/reports/my', {
+        'items': [original]
+      }, query: {
+        'project_id': '10'
+      });
+      h.helper.whenPost('/reports/501/submit', original);
+      h.helper.whenPost('/projects/10/agent-reports',
+          {...original, 'id': 707, 'report_id': 707, 'review': null});
+      await tester.pumpWidget(h.wrapRouted(ReportEditorScreen(
+          api: h.api,
+          userId: 11,
+          projectId: 10,
+          initialDraftReportId: 501,
+          draftStore: h.draftStore)));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '已按实测修订结论');
+      await tester.tap(find.text('确认提交'));
+      await tester.pumpAndSettle();
+      expect(
+          h.helper.history.any((r) =>
+              r.method == 'POST' && r.url.path.endsWith('/reports/501/submit')),
+          isTrue,
+          reason: '应先尝试在原汇报上提交修订。');
+      final request = h.helper.history.singleWhere((r) =>
+          r.method == 'POST' &&
+          r.url.path.endsWith('/projects/10/agent-reports'));
+      expect(request.body['payload']['revision_of_report_id'], 501);
+      expect(request.body['payload']['completed'], '已按实测修订结论');
+      expect(request.body['sources'], hasLength(2));
+      expect(request.body['binding_id'], 101);
+    });
+
     testWidgets('服务端解析直属领导是自己时展示红色警示并禁止提交', (tester) async {
       final invalidReport = {
         ...ReportsTestFixtures.draftReportJson,
@@ -902,6 +1012,83 @@ void main() {
   });
 
   group('ReportInboxScreen 收件箱与标记已读测试', () {
+    testWidgets('新项目负责人按权限进入空收件箱，切换范围后重新计算未读数', (tester) async {
+      final h = await ReportsTestHarness.create();
+      h.helper.whenGet('/projects/10/my-permissions',
+          {'is_pm': true, 'is_superadmin': false});
+      h.helper.whenGet('/projects/10/report-agents/bindings', {'items': []});
+      h.helper.whenGet('/reports/inbox', {'items': []});
+      Widget inbox() => h
+          .wrapRouted(ReportInboxScreen(api: h.api, userId: 20, projectId: 10));
+      await tester.pumpWidget(inbox());
+      await tester.pumpAndSettle();
+      expect(find.text('暂无待阅汇报'), findsOneWidget);
+      Map<String, dynamic> report(int id, int author, int parent,
+              {String status = 'submitted', int project = 10}) =>
+          {
+            ...ReportsTestFixtures.submittedReportJson,
+            'id': id,
+            'author_user_id': author,
+            'parent_user_id': parent,
+            'status': status,
+            'project_id': project,
+            'read': false,
+            'read_at': null
+          };
+      Map<String, dynamic> person(int id,
+              [List<Map<String, dynamic>> children = const []]) =>
+          {
+            'node_type_key': 'person',
+            'assignees': [
+              {'role_key': 'primary', 'user_id': id}
+            ],
+            'children': children
+          };
+      final direct = report(501, 21, 20);
+      h.helper.whenGet('/reports/inbox', {
+        'items': [direct, report(712, 20, 20), report(713, 23, 20, project: 12)]
+      });
+      h.helper.whenGet('/projects/10/tree', {
+        'nodes': [
+          person(9, [
+            person(20, [
+              person(21, [person(22)])
+            ]),
+            person(31, [person(32)])
+          ])
+        ]
+      }, query: {
+        'format': 'nested'
+      });
+      h.helper.whenGet('/projects/10/agent-reports', {
+        'items': [
+          direct,
+          report(702, 22, 21),
+          report(703, 20, 9),
+          report(704, 31, 9),
+          report(705, 32, 31),
+          report(706, 22, 21, status: 'draft'),
+          report(707, 22, 21, project: 12),
+          report(708, 99, 9),
+        ]
+      });
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(inbox());
+      await tester.pumpAndSettle();
+      expect(find.text('未读 1'), findsOneWidget);
+      expect(find.text('全部（1）'), findsOneWidget);
+      await tester.tap(find.text('全部下属'));
+      await tester.pumpAndSettle();
+      expect(find.text('未读 2'), findsOneWidget);
+      expect(find.text('全部（2）'), findsOneWidget);
+      h.helper.whenGet('/projects/10/my-permissions',
+          {'is_pm': false, 'is_superadmin': false, 'owned_node_ids': [1]});
+      expect(await h.api.managerPermission(10, userId: 21), isTrue,
+          reason: '即使尚未收件，人轴上的直属领导也可进入收件箱');
+      expect(await h.api.managerPermission(10, userId: 22), isFalse,
+          reason: '只负责自己事项且没有下属时，不能管理收件箱');
+    });
+
     testWidgets('收件箱展示未读红点，点击标记已读', (tester) async {
       final harness = await ReportsTestHarness.create();
       await tester.pumpWidget(
@@ -942,6 +1129,16 @@ void main() {
   group('ReportReviewScreen 审阅跟进与冲突处理测试', () {
     testWidgets('followup 模式展示审阅内容与跟进建议', (tester) async {
       final harness = await ReportsTestHarness.create();
+      harness.helper.whenGet('/reports/my', {
+        'items': [
+          {
+            ...ReportsTestFixtures.submittedReportJson,
+            'review': {'decision': 'returned', 'comment': '请补上本周实测记录'}
+          }
+        ]
+      }, query: {
+        'project_id': '10'
+      });
       await tester.pumpWidget(
         harness.wrapRouted(
           ReportReviewScreen(
@@ -955,8 +1152,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('待补材料与上级追问'), findsOneWidget);
-      expect(find.text('请补充验收材料与最终清单'), findsOneWidget);
-      expect(find.text('更新汇报草稿'), findsOneWidget);
+      expect(find.text('请补上本周实测记录'), findsOneWidget);
+      expect(find.text('修改并重新提交'), findsOneWidget);
     });
 
     testWidgets('conflict 模式展示资料差异与冲突项', (tester) async {
@@ -1031,7 +1228,7 @@ void main() {
       // 断言：检测到任务状态分歧并展示，绝不出现“暂无资料差异”
       expect(find.text('暂无资料差异'), findsNothing);
       expect(find.textContaining('任务状态不一致'), findsOneWidget);
-      expect(find.textContaining('done / failed'), findsOneWidget);
+      expect(find.textContaining('已完成 / 未完成'), findsOneWidget);
     });
 
     testWidgets('bindings 模式展示汇报智能体绑定与同步操作', (tester) async {
@@ -1265,6 +1462,7 @@ void main() {
         harness.wrapRouted(
           ReportHubScreen(
             api: harness.api,
+            userId: ReportsTestFixtures.supervisorUserId,
             projectId: ReportsTestFixtures.projectId,
             projectName: 'AI 协同平台',
             projects: const [

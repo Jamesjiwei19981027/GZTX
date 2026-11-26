@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:worktodo_app/features/work/data/work_api.dart';
 import 'package:worktodo_app/features/work/data/work_models.dart';
 import 'package:worktodo_app/features/work/data/work_scope.dart';
 import 'package:worktodo_app/features/work/widgets/work_widgets.dart';
@@ -9,16 +10,51 @@ import 'package:worktodo_app/features/work/widgets/work_widgets.dart';
 import 'work_test_fixtures.dart';
 
 void main() {
+  test('批量操作以服务器确认的成功编号为准，旧服务只返回计数时允许刷新', () {
+    for (final action in ['completed', 'updated', 'deleted']) {
+      final result = BatchTaskResult.fromJson({
+        '${action}_count': 3,
+        '${action}_ids': [1, 2, 3],
+        'skipped_task_ids': [2, 4],
+      }, action);
+      expect(result.successIds, {1, 3});
+      expect(result.count, 2);
+      expect(result.skippedIds, {2, 4});
+      final legacy = BatchTaskResult.fromJson({'${action}_count': 2}, action);
+      expect(legacy.successIds, isNull);
+      expect(legacy.count, 2);
+    }
+  });
+
   group('1. 重点待办排序与截断规则', () {
     test('过滤已完成任务，按截止时间由近及远排序，无截止时间排在最后，且最多展示 5 条', () {
       final tasks = [
-        WorkTask.fromJson(buildTaskJson(id: 1, title: '已完成任务', status: 2, dueDate: '2026-11-01T00:00:00Z')),
-        WorkTask.fromJson(buildTaskJson(id: 2, title: '无截止时间任务 A', status: 0, dueDate: null)),
-        WorkTask.fromJson(buildTaskJson(id: 3, title: '明日截止任务', status: 0, dueDate: '2026-11-03T10:00:00Z')),
-        WorkTask.fromJson(buildTaskJson(id: 4, title: '今日截止任务', status: 0, dueDate: '2026-11-02T10:00:00Z')),
-        WorkTask.fromJson(buildTaskJson(id: 5, title: '昨日逾期任务', status: 1, dueDate: '2026-11-01T10:00:00Z')),
-        WorkTask.fromJson(buildTaskJson(id: 6, title: '远期截止任务', status: 0, dueDate: '2026-11-10T10:00:00Z')),
-        WorkTask.fromJson(buildTaskJson(id: 7, title: '无截止时间任务 B', status: 0, dueDate: null)),
+        WorkTask.fromJson(buildTaskJson(
+            id: 1, title: '已完成任务', status: 2, dueDate: '2026-11-01T00:00:00Z')),
+        WorkTask.fromJson(
+            buildTaskJson(id: 2, title: '无截止时间任务 A', status: 0, dueDate: null)),
+        WorkTask.fromJson(buildTaskJson(
+            id: 3,
+            title: '明日截止任务',
+            status: 0,
+            dueDate: '2026-11-03T10:00:00Z')),
+        WorkTask.fromJson(buildTaskJson(
+            id: 4,
+            title: '今日截止任务',
+            status: 0,
+            dueDate: '2026-11-02T10:00:00Z')),
+        WorkTask.fromJson(buildTaskJson(
+            id: 5,
+            title: '昨日逾期任务',
+            status: 1,
+            dueDate: '2026-11-01T10:00:00Z')),
+        WorkTask.fromJson(buildTaskJson(
+            id: 6,
+            title: '远期截止任务',
+            status: 0,
+            dueDate: '2026-11-10T10:00:00Z')),
+        WorkTask.fromJson(
+            buildTaskJson(id: 7, title: '无截止时间任务 B', status: 0, dueDate: null)),
       ];
 
       final focused = focusTasks(tasks);
@@ -153,15 +189,18 @@ void main() {
     });
 
     test('优先级与状态文案符合平台统一中文规范', () {
-      final t0 = WorkTask.fromJson(buildTaskJson(id: 1, title: '低优待办', priority: 0, status: 0));
+      final t0 = WorkTask.fromJson(
+          buildTaskJson(id: 1, title: '低优待办', priority: 0, status: 0));
       expect(t0.priorityLabel, '低优先级');
       expect(t0.statusLabel, '待办');
 
-      final t1 = WorkTask.fromJson(buildTaskJson(id: 2, title: '中优进行中', priority: 1, status: 1));
+      final t1 = WorkTask.fromJson(
+          buildTaskJson(id: 2, title: '中优进行中', priority: 1, status: 1));
       expect(t1.priorityLabel, '中优先级');
       expect(t1.statusLabel, '进行中');
 
-      final t2 = WorkTask.fromJson(buildTaskJson(id: 3, title: '高优完成', priority: 2, status: 2));
+      final t2 = WorkTask.fromJson(
+          buildTaskJson(id: 3, title: '高优完成', priority: 2, status: 2));
       expect(t2.priorityLabel, '高优先级');
       expect(t2.statusLabel, '已完成');
     });
@@ -170,9 +209,12 @@ void main() {
   group('5. 项目隔离与任务可见性口径 (filterTasksByProject)', () {
     test('未指定项目时保留全量任务；选中项目后仅保留该项目任务与个人私有任务', () {
       final tasks = [
-        WorkTask.fromJson(buildTaskJson(id: 1, title: '项目1事项', projectId: 1, origin: 'project_link')),
-        WorkTask.fromJson(buildTaskJson(id: 2, title: '项目2事项', projectId: 2, origin: 'project_link')),
-        WorkTask.fromJson(buildTaskJson(id: 3, title: '个人私有事项', projectId: null, origin: 'personal')),
+        WorkTask.fromJson(buildTaskJson(
+            id: 1, title: '项目1事项', projectId: 1, origin: 'project_link')),
+        WorkTask.fromJson(buildTaskJson(
+            id: 2, title: '项目2事项', projectId: 2, origin: 'project_link')),
+        WorkTask.fromJson(buildTaskJson(
+            id: 3, title: '个人私有事项', projectId: null, origin: 'personal')),
       ];
 
       // 未选项目：全量可见

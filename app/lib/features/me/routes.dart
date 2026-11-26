@@ -102,6 +102,10 @@ final List<RouteBase> meRoutes = [
             _meAppearance(const MeIntegrationsScreen()),
       ),
       GoRoute(
+          path: 'export',
+          builder: (context, state) =>
+              _meAppearance(const MeDeleteAccountScreen(exportOnly: true))),
+      GoRoute(
         path: 'account-delete',
         name: 'me-account-delete',
         builder: (context, state) =>

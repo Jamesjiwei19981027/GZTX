@@ -37,6 +37,8 @@ void main() {
         'token': 'inv-token-1',
         'status': 'pending',
         'expires_at': '2026-11-08T02:00:00Z',
+        'email_status': 'sent',
+        'invite_url': 'https://company.example/?invite=inv-token-1',
       });
 
       await harness.pumpScreen(
@@ -54,9 +56,9 @@ void main() {
 
       expect(find.text('邀请凭证已生成'), findsOneWidget);
       expect(
-          find.textContaining('worktodo://invite/inv-token-1'), findsOneWidget);
+          find.textContaining('https://company.example/?invite=inv-token-1'), findsOneWidget);
       expect(find.text('复制专属邀请链接'), findsOneWidget);
-      expect(find.textContaining('系统不会自动往外部邮箱发送'), findsOneWidget);
+      expect(find.textContaining('邀请邮件已发送'), findsOneWidget);
     });
 
     testWidgets('点击复制按钮给出已复制提示', (tester) async {

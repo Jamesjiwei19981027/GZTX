@@ -223,15 +223,13 @@ class _WorkCalendarScreenState extends State<WorkCalendarScreen> {
               child: Column(
                 children: [
                   if (_weekMode)
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.sm,
+                    Row(
                       children: days
                           .map(
-                            (day) => SizedBox(
-                              width: 40,
+                            (day) => Expanded(
                               child: InkWell(
                                 onTap: () => _select(day),
+                                onDoubleTap: () => _openDay(day),
                                 child: Container(
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 8),
@@ -245,6 +243,22 @@ class _WorkCalendarScreenState extends State<WorkCalendarScreen> {
                                   ),
                                   child: Column(
                                     children: [
+                                      Text(
+                                          '周${const [
+                                            '一',
+                                            '二',
+                                            '三',
+                                            '四',
+                                            '五',
+                                            '六',
+                                            '日'
+                                          ][TaskTime.parseLocalDay(day)!.weekday - 1]}',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: day == _selectedDay
+                                                  ? Colors.white
+                                                  : null)),
+                                      const SizedBox(height: 4),
                                       Text(
                                         '${int.parse(day.substring(8))}',
                                         style: TextStyle(
@@ -284,7 +298,7 @@ class _WorkCalendarScreenState extends State<WorkCalendarScreen> {
                       daysWithTasks: grouped.keys.toSet(),
                       onSelect: _select,
                       onDoubleTap: _openDay,
-                      startMonday: false,
+                      startMonday: true,
                       cellHeight: 46,
                     ),
                 ],

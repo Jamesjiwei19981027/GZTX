@@ -72,6 +72,7 @@ final List<RouteBase> reportsRoutes = [
         builder: (context, state) => ReportDetailScreen(
           projectId: _projectId(context, state),
           projectName: _projectName(context, state),
+          onSelectProject: (option) => _selectProject(context, state, option),
           reportId: _intPath(state, 'id'),
           mode: ReportDetailMode.submitted,
         ),
@@ -82,6 +83,7 @@ final List<RouteBase> reportsRoutes = [
         builder: (context, state) => ReportDetailScreen(
           projectId: _projectId(context, state),
           projectName: _projectName(context, state),
+          onSelectProject: (option) => _selectProject(context, state, option),
           reportId: _intParam(state, 'reportId'),
           fromManager: state.uri.queryParameters['fromManager'] == '1',
           mode: ReportDetailMode.history,
@@ -103,6 +105,7 @@ final List<RouteBase> reportsRoutes = [
         builder: (context, state) => ReportReviewScreen(
           projectId: _projectId(context, state),
           projectName: _projectName(context, state),
+          onSelectProject: (option) => _selectProject(context, state, option),
           mode: ReportReviewMode.followup,
           reportId: _intParam(state, 'reportId'),
           nodeId: _intParam(state, 'nodeId'),
@@ -114,6 +117,7 @@ final List<RouteBase> reportsRoutes = [
         builder: (context, state) => ReportReviewScreen(
           projectId: _projectId(context, state),
           projectName: _projectName(context, state),
+          onSelectProject: (option) => _selectProject(context, state, option),
           mode: ReportReviewMode.conflict,
           reportId: _intParam(state, 'reportId'),
         ),
@@ -124,7 +128,9 @@ final List<RouteBase> reportsRoutes = [
         builder: (context, state) => ProjectReportScreen(
           projectId: _projectId(context, state),
           projectName: _projectName(context, state),
+          onSelectProject: (option) => _selectProject(context, state, option),
           mode: ProjectReportMode.contrast,
+          nodeId: _intParam(state, 'nodeId'),
         ),
       ),
       GoRoute(
@@ -133,6 +139,7 @@ final List<RouteBase> reportsRoutes = [
         builder: (context, state) => ProjectReportScreen(
           projectId: _projectId(context, state),
           projectName: _projectName(context, state),
+          onSelectProject: (option) => _selectProject(context, state, option),
           mode: ProjectReportMode.aggregate,
         ),
       ),
@@ -147,6 +154,7 @@ final List<RouteBase> reportsRoutes = [
         builder: (context, state) => ReportReviewScreen(
           projectId: _projectId(context, state),
           projectName: _projectName(context, state),
+          onSelectProject: (option) => _selectProject(context, state, option),
           mode: ReportReviewMode.bindings,
         ),
       ),

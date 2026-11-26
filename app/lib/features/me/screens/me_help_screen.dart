@@ -79,7 +79,7 @@ class MeHelpScreen extends StatelessWidget {
                 ),
                 MeInfoRow(
                   label: '头像无法更换',
-                  value: '当前版本未接入选图能力',
+                  value: '请检查相册权限，再到个人资料中更换头像',
                   showDivider: false,
                 ),
               ],

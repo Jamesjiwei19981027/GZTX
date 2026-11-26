@@ -23,13 +23,17 @@ class ProjectReportScreen extends StatefulWidget {
     this.userId,
     this.projectId,
     this.projectName,
+    this.onSelectProject,
+    this.nodeId,
     this.mode = ProjectReportMode.aggregate,
   });
 
   final ReportsApi? api;
   final int? userId;
   final int? projectId;
+  final int? nodeId;
   final String? projectName;
+  final ValueChanged<ProjectOption>? onSelectProject;
   final ProjectReportMode mode;
 
   @override
@@ -225,7 +229,7 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
   void _viewSummary(PublishedReportSummary summary) {
     showAppBottomSheet<void>(
         context: context,
-        title: '已发布版本 ${summary.id}',
+        title: '已发布版本',
         builder: (context) => SingleChildScrollView(
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(
@@ -253,10 +257,6 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
   bool get _hasPendingSubmissions =>
       _reports.any((report) => report.status == 'submitted');
 
-  int get _missingSourceCount => _reports
-      .where((report) => report.isSubmitted && report.sourceCount == 0)
-      .length;
-
   @override
   Widget build(BuildContext context) {
     final projectId = ReportScope.projectId(context, widget.projectId);
@@ -264,13 +264,10 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
     if (projectId <= 0) {
       return AppScaffold(
         title: title,
-        body: const AppEmptyState(
-          title: '请选择具体项目',
-          description: '项目资料对照与汇报汇总按项目隔离，请先切换到具体项目',
-          icon: AppIcon(
-            'folder',
-            size: 18,
-          ),
+        body: ReportProjectPrompt(
+          description: '选择项目后可对照材料、查看和发布汇总。',
+          projects: ReportScope.projectOptions(context, null),
+          onSelect: widget.onSelectProject,
         ),
       );
     }
@@ -309,10 +306,43 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
   }
 
   Widget _contrastView(BuildContext context, int projectId) {
-    final conflicts = _conflicts;
+    final nodeId = widget.nodeId;
+    final reports = nodeId == null
+        ? _reports
+        : _reports
+            .where((report) =>
+                report.sources.any((s) =>
+                    s.metadata['node_id'] == nodeId ||
+                    (const {'node', 'tree_node'}.contains(s.sourceType) &&
+                        s.sourceId == nodeId)) ||
+                (report.payloadJson['node_snapshot'] as List? ?? [])
+                    .whereType<Map>()
+                    .any((m) => m['id'] == nodeId) ||
+                [
+                  'task_snapshot',
+                  'evidence_snapshot',
+                  'progress_snapshot'
+                ].any((key) => (report.payloadJson[key] as List? ?? [])
+                    .whereType<Map>()
+                    .any((m) =>
+                        m['node_id'] == nodeId || m['project_node_id'] == nodeId)))
+            .toList();
+    final conflicts =
+        nodeId == null ? _conflicts : detectReportConflicts(reports);
+    final evidence = <int, String>{};
+    for (final report in reports) {
+      for (final item
+          in (report.payloadJson['evidence_snapshot'] as List? ?? [])
+              .whereType<Map>()) {
+        if (item['node_id'] == nodeId && item['id'] is int) {
+          evidence[item['id'] as int] = item['summary'] as String? ?? '关联材料';
+        }
+      }
+    }
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: [
+        if (nodeId != null) const ReportSectionTitle('当前责任事项'),
         const ReportInfoBanner(
           'AI 辅助核验汇报事实，差异由项目管理者确认。对照结果不自动覆盖任务实际状态。',
         ),
@@ -320,13 +350,33 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
         ReportCard(
           child: Row(
             children: [
-              _stat('$_submittedCount', '已提交汇报', AppColors.success),
+              _stat('${reports.where((r) => r.isSubmitted).length}', '已提交汇报',
+                  AppColors.success),
               _stat('${conflicts.length}', '差异项', AppColors.warning),
-              _stat('$_missingSourceCount', '来源不足', AppColors.textSecondary),
+              _stat(
+                  '${reports.where((r) => r.isSubmitted && r.sourceCount == 0).length}',
+                  '来源不足',
+                  AppColors.textSecondary),
             ],
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
+        if (nodeId != null) ...[
+          const ReportSectionTitle('关联汇报与材料'),
+          if (reports.isEmpty) const Text('还没有引用此事项的汇报。'),
+          for (final report in reports)
+            ListTile(
+                title: Text(report.summaryPreview),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push(
+                    '/reports/detail?projectId=$projectId&reportId=${report.id}')),
+          for (final item in evidence.entries)
+            ListTile(
+                leading: const Icon(Icons.attachment),
+                title: Text(item.value),
+                onTap: () => context.push('/evidence/package/${item.key}')),
+          const SizedBox(height: AppSpacing.lg),
+        ],
         const ReportSectionTitle('对照结果'),
         const SizedBox(height: AppSpacing.sm),
         if (conflicts.isEmpty)
@@ -358,8 +408,7 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    '${conflict.detail}'
-                    '${conflict.taskId == null ? '' : '\n关联任务编号：${conflict.taskId}'}',
+                    conflict.detail,
                     style: const TextStyle(
                       fontSize: 12,
                       height: 1.5,
@@ -564,7 +613,8 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
           for (final summary
               in _summaries.items.where((item) => item.isPublished))
             ListTile(
-                title: Text('查看已发布版本 ${summary.id}'),
+                key: ValueKey('published-summary-${summary.id}'),
+                title: const Text('查看已发布版本'),
                 subtitle: Text(formatReportFullDateTime(summary.publishedAt)),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _viewSummary(summary)),

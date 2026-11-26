@@ -49,7 +49,7 @@ class _InviteAcceptScreenState extends State<InviteAcceptScreen> {
   void initState() {
     super.initState();
     final initial = widget.initialToken?.trim();
-    if (initial != null && initial.isNotEmpty && !isValidInviteToken(initial)) {
+    if (initial != null && initial.isNotEmpty && parseInviteInput(initial) == null) {
       _error = '邀请链接无效';
     }
   }
@@ -75,7 +75,7 @@ class _InviteAcceptScreenState extends State<InviteAcceptScreen> {
       _needPhoneVerify = false;
       _error = (initial != null &&
               initial.isNotEmpty &&
-              !isValidInviteToken(initial))
+              parseInviteInput(initial) == null)
           ? '邀请链接无效'
           : null;
       _joinedProjectId = null;
@@ -88,12 +88,13 @@ class _InviteAcceptScreenState extends State<InviteAcceptScreen> {
   ProjectsRepository get _repo => ProjectsRepository(context.authStateRead.api);
 
   Future<void> _accept() async {
-    final token = _token.text.trim();
-    if (token.isEmpty) {
-      setState(() => _error = '请输入或粘贴邀请令牌');
+    final input = _token.text.trim();
+    final token = parseInviteInput(input);
+    if (input.isEmpty) {
+      setState(() => _error = '请输入邀请链接或邀请码');
       return;
     }
-    if (!isValidInviteToken(token)) {
+    if (token == null) {
       setState(() => _error = '邀请链接无效');
       return;
     }
@@ -422,8 +423,8 @@ class _InviteAcceptScreenState extends State<InviteAcceptScreen> {
             ],
             AppTextField(
               controller: _token,
-              label: '邀请令牌 Token',
-              placeholder: '粘贴或输入收到的邀请 Token',
+              label: '邀请链接或邀请码',
+              placeholder: '粘贴收到的完整链接或邀请码',
               prefix: const AppIcon('lock', size: 18),
               autofocus: widget.initialToken == null,
               textInputAction: TextInputAction.done,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../design/design.dart';
 import '../controllers/project_knowledge_controller.dart';
@@ -29,6 +30,15 @@ class ProjectKnowledgeView extends StatefulWidget {
 class _ProjectKnowledgeViewState extends State<ProjectKnowledgeView> {
   ProjectKnowledgeController get controller => widget.controller;
   bool _graphVisible = false;
+  late final _instruction = TextEditingController(text: controller.instruction);
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _instruction.dispose();
+    _search.dispose();
+    super.dispose();
+  }
 
   Future<void> _generate() async {
     final draft = await controller.generateSummary();
@@ -124,6 +134,11 @@ class _ProjectKnowledgeViewState extends State<ProjectKnowledgeView> {
               ),
               const SizedBox(height: AppSpacing.md),
               if (controller.error != null) _errorBanner(context),
+              OutlinedButton.icon(
+                  onPressed: () => context
+                      .push('/evidence/wiki?projectId=${controller.projectId}'),
+                  icon: const Icon(Icons.menu_book_outlined),
+                  label: const Text('项目百科（Wiki）')),
               _summaryCard(context),
               if (controller.canManageGrants) ...[
                 const SizedBox(height: AppSpacing.md),
@@ -213,6 +228,7 @@ class _ProjectKnowledgeViewState extends State<ProjectKnowledgeView> {
           if (controller.canSummarize) ...[
             const SizedBox(height: AppSpacing.md),
             AppTextField(
+              controller: _instruction,
               label: '整理要求（可选）',
               placeholder: '例如：提炼验收要点',
               maxLines: 2,
@@ -262,6 +278,10 @@ class _ProjectKnowledgeViewState extends State<ProjectKnowledgeView> {
   }
 
   Widget _pagesSection(BuildContext context) {
+    final query = _search.text.trim().toLowerCase();
+    final pages = controller.pages
+        .where((p) => '${p.title} ${p.bodyText}'.toLowerCase().contains(query))
+        .toList();
     final isDark = isDarkMode(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -325,7 +345,12 @@ class _ProjectKnowledgeViewState extends State<ProjectKnowledgeView> {
               ],
             ),
           ),
-        for (final page in controller.pages)
+        AppTextField(
+            label: '搜索项目知识',
+            controller: _search,
+            onChanged: (_) => setState(() {})),
+        if (pages.isEmpty && query.isNotEmpty) const Text('没有找到匹配的资料'),
+        for (final page in pages)
           Container(
             margin: const EdgeInsets.only(bottom: AppSpacing.sm),
             padding: const EdgeInsets.all(AppSpacing.md),
@@ -424,7 +449,7 @@ class _ProjectKnowledgeViewState extends State<ProjectKnowledgeView> {
     for (final id in packageIds) {
       nodeList.add(KnowledgeGraphNode(
         id: 'package:$id',
-        title: '材料包 #$id',
+        title: '引用材料',
         subtitle: '来源引用',
         position: KnowledgePoint(0, packageIndex * 100.0 + 40),
         tappable: false,

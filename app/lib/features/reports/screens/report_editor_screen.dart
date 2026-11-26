@@ -78,6 +78,7 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
   String? _lastSupplement;
 
   int? _draftReportId;
+  AgentReport? _returnedReport;
   int? _myBindingId;
   int? _parentUserId;
   List<ReportSource> _sources = const [];
@@ -113,8 +114,8 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
   void _sync() {
     final projectId = ReportScope.projectId(context, widget.projectId);
     final userId = ReportScope.userId(context, widget.userId);
-    final api = widget.api ?? ReportsApi(context.apiClient);
-    final store = widget.draftStore ?? ReportDraftStore();
+    final api = widget.api ?? _api ?? ReportsApi(context.apiClient);
+    final store = widget.draftStore ?? _store ?? ReportDraftStore();
     if (projectId == _projectId &&
         userId == _userId &&
         api == _api &&
@@ -143,6 +144,8 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
         userId: outgoingUserId,
         projectId: outgoingProjectId,
         summary: outgoingSummary,
+        completed: _completed.text,
+        inProgress: _inProgress.text,
         draftReportId: outgoingDraftId,
       ));
     }
@@ -161,6 +164,7 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
     _generating = false;
     _submitting = false;
     _draftReportId = widget.initialDraftReportId;
+    _returnedReport = null;
     _parentUserId = null;
     _myBindingId = null;
     _sources = const [];
@@ -211,7 +215,11 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
     int? resolvedParentUserId;
     try {
       final mine = await _api!.listMyReports(projectId: projectId);
-      final drafts = mine.where((report) => report.status == 'draft').toList()
+      final drafts = mine
+          .where((report) =>
+              report.status == 'draft' ||
+              (targetReportId == report.id && report.requiresRevision))
+          .toList()
         ..sort((a, b) => b.id.compareTo(a.id));
       final nonEmptyDrafts = drafts
           .where((report) => report.summaryText.trim().isNotEmpty)
@@ -226,6 +234,14 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
             matchedServerDraft = draft;
             break;
           }
+        }
+      }
+      if (matchedServerDraft == null && widget.initialDraftReportId != null) {
+        final detail = await _api!.getReport(widget.initialDraftReportId!);
+        if (detail.projectId == projectId &&
+            detail.authorUserId == userId &&
+            (detail.status == 'draft' || detail.requiresRevision)) {
+          matchedServerDraft = detail;
         }
       }
       if (matchedServerDraft != null) {
@@ -245,7 +261,7 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
         if (_disposed || version != _version) return;
         if (detail.projectId != projectId ||
             detail.authorUserId != userId ||
-            detail.status != 'draft') {
+            (detail.status != 'draft' && !detail.requiresRevision)) {
           throw ApiException('该汇报不属于当前用户和项目');
         }
         final listed = matchedServerDraft;
@@ -264,6 +280,7 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
           readAt: listed.readAt,
           createdAt: listed.createdAt,
           submittedAt: listed.submittedAt,
+          review: detail.review ?? listed.review,
         );
         resolvedParentUserId = matchedServerDraft.parentUserId;
       } catch (cause) {
@@ -285,9 +302,10 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
     // 本地文字只在“未关联汇报”或“关联的就是目标汇报”时沿用，避免把别的汇报的文字提交到目标汇报上
     final localMatchesTarget = local != null &&
         (local.draftReportId == null || local.draftReportId == targetReportId);
-    final baseText = (localMatchesTarget ? local.summary : null) ??
-        matchedServerDraft?.summaryText ??
-        '';
+    final baseText =
+        (localMatchesTarget ? local.completed ?? local.summary : null) ??
+            matchedServerDraft?.editableSections.completed ??
+            '';
     final incomingSupplement = widget.initialSupplement?.trim() ?? '';
     final supplementKey =
         (userId, projectId, widget.initialDraftReportId, incomingSupplement);
@@ -297,15 +315,19 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
     final text = [baseText, if (supplement.isNotEmpty) '补充说明：$supplement']
         .where((part) => part.isNotEmpty)
         .join('\n\n');
-    final parts = text.split('\n\n');
-    final completed = parts.isNotEmpty ? parts[0] : '';
-    final inProgress = parts.length > 1 ? parts.sublist(1).join('\n\n') : '';
+    final completed = text;
+    final inProgress = (localMatchesTarget ? local.inProgress : null) ??
+        matchedServerDraft?.editableSections.inProgress ??
+        '';
 
     setState(() {
       _members = members;
       _myBindingId = myBindingId;
       _parentUserId = resolvedParentUserId;
       _draftReportId = targetReportId;
+      _returnedReport = matchedServerDraft?.requiresRevision == true
+          ? matchedServerDraft
+          : null;
       _sources = matchedServerDraft?.sources ?? const [];
       _taskSnapshots = matchedServerDraft?.taskSnapshots ?? const [];
       _evidenceSnapshots = matchedServerDraft?.evidenceSnapshots ?? const [];
@@ -330,6 +352,8 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
       userId: _userId,
       projectId: _projectId,
       summary: _combinedSummary,
+      completed: _completed.text,
+      inProgress: _inProgress.text,
       draftReportId: _draftReportId,
     );
     if (!saved && mounted) {
@@ -366,13 +390,11 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
     try {
       final draft = await _api!.generateDraft(projectId: projectId);
       if (!mounted || _projectId != projectId || _version != version) return;
-      final parts = draft.summaryText.split('\n\n');
       _hydrating = true;
       setState(() {
         _draftReportId = draft.id;
-        _completed.text = parts.isNotEmpty ? parts[0] : '';
-        _inProgress.text =
-            parts.length > 1 ? parts.sublist(1).join('\n\n') : '';
+        _completed.text = draft.editableSections.completed;
+        _inProgress.text = draft.editableSections.inProgress;
         _sources = draft.sources;
         _taskSnapshots = draft.taskSnapshots;
         _evidenceSnapshots = draft.evidenceSnapshots;
@@ -401,7 +423,14 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
       setState(() => _error = '直属领导不能是自己。人轴责任链要求汇报流向明确的上级管理者。');
       return;
     }
-    final summary = _combinedSummary;
+    final completed = _completed.text.trim();
+    final inProgress = _inProgress.text.trim();
+    final summary = inProgress.isEmpty
+        ? completed
+        : [
+            if (completed.isNotEmpty) '【已完成】\n$completed',
+            '【进行中 / 风险】\n$inProgress',
+          ].join('\n\n');
     if (summary.isEmpty) {
       setState(() => _error = '请填写已完成或进行中的工作事实内容后再提交');
       return;
@@ -415,23 +444,75 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
       AgentReport result;
       final draftId = _draftReportId;
       if (draftId != null) {
-        result = await _api!.submitDraft(
-          draftId,
-          summary: summary,
-        );
+        final original = _returnedReport;
+        final bindingId = original?.bindingId ?? _myBindingId;
+        try {
+          result = await _api!.submitDraft(
+            draftId,
+            summary: summary,
+            sections: {'completed': completed, 'in_progress': inProgress},
+          );
+        } on ApiException catch (cause) {
+          if (cause.statusCode != 409 ||
+              cause.code != 40910 ||
+              original == null ||
+              !original.isSubmitted) {
+            rethrow;
+          }
+          final latest = await _api!.getReport(draftId);
+          if (!latest.isSubmitted ||
+              !latest.requiresRevision ||
+              latest.authorUserId != _userId ||
+              latest.projectId != projectId ||
+              latest.summaryText != original.summaryText ||
+              latest.review?.reviewedAt != original.review?.reviewedAt) {
+            rethrow;
+          }
+          result = latest;
+        }
+        if (!mounted || version != _version) return;
+        if (original != null &&
+            result.id == original.id &&
+            (result.review?.decision == 'returned' ||
+                result.summaryText.trim() != summary)) {
+          if (bindingId == null) {
+            throw ApiException('未能确认原汇报归属，修订内容已保存在本机。');
+          }
+          result = await _api!.submitReport(
+            projectId: projectId,
+            bindingId: bindingId,
+            summary: summary,
+            sources: original.sources,
+            sections: {
+              ...original.payloadJson,
+              'revision_of_report_id': original.id,
+              'completed': completed,
+              'in_progress': inProgress
+            }
+              ..remove('review')
+              ..remove('review_history'),
+          );
+        }
       } else if (_myBindingId != null) {
         result = await _api!.submitReport(
           projectId: projectId,
           bindingId: _myBindingId!,
+          sections: {
+            'completed': _completed.text,
+            'in_progress': _inProgress.text
+          },
           summary: summary,
           sources: _sources,
         );
       } else {
-        final draft = await _api!.generateDraft(projectId: projectId);
-        result = await _api!.submitDraft(
-          draft.id,
-          summary: summary,
-        );
+        final draft = await _api!.createManualDraft(projectId, summary);
+        if (!mounted || _version != version) return;
+        _draftReportId = draft.id;
+        await _persistDraft();
+        result = await _api!.submitDraft(draft.id, summary: summary, sections: {
+          'completed': _completed.text,
+          'in_progress': _inProgress.text
+        });
       }
       if (!mounted || _projectId != projectId || _version != version) return;
       _submitted = true;
@@ -464,6 +545,8 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
         userId: _userId,
         projectId: _projectId,
         summary: _combinedSummary,
+        completed: _completed.text,
+        inProgress: _inProgress.text,
         draftReportId: _draftReportId,
       ));
     }
@@ -491,7 +574,7 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
             const Expanded(
               child: AppEmptyState(
                 title: '请先在具体项目中编辑汇报',
-                description: '汇报按项目隔离，切换到具体项目后才能写汇报',
+                description: '选择项目后即可撰写汇报并提交给直属领导。',
                 icon: AppIcon(
                   'folder',
                   size: 18,

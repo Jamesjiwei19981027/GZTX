@@ -1,3 +1,4 @@
+import 'package:worktodo_app/features/projects/invite_link.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -15,6 +16,15 @@ import 'support/projects_test_harness.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('手动接受同时识别网页地址、原生深链接和裸邀请码', () {
+    const token = 'example_invitation-token-123';
+    expect(parseInviteInput('https://company.example/?invite=$token'), token);
+    expect(parseInviteInput('worktodo://invite/$token'), token);
+    expect(parseInviteInput('https://company.example/#/projects/invite/accept?TOKEN=$token'), token);
+    expect(parseInviteInput('  $token '), token);
+    expect(parseInviteInput('https://company.example/?invite=bad'), isNull);
+  });
+
 
   group('接受项目邀请', () {
     testWidgets('从深链接带入令牌后接受成功，切换到受邀项目并进入成员列表', (tester) async {
@@ -489,7 +499,7 @@ void main() {
       await tester.tap(find.text('接受并进入项目'));
       await tester.pumpAndSettle();
 
-      expect(find.text('请输入或粘贴邀请令牌'), findsOneWidget);
+      expect(find.text('请输入邀请链接或邀请码'), findsOneWidget);
     });
 
     testWidgets('邀请无效时提示链接已失效或已被使用', (tester) async {

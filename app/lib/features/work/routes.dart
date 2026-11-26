@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import '../../router/app_destination.dart';
 
+import '../progress/progress_record_screen.dart';
 import 'data/work_scope.dart';
 import 'screens/work_calendar_screen.dart';
 import 'screens/work_chat_extract_screen.dart';
@@ -37,6 +38,12 @@ final List<RouteBase> workRoutes = [
     name: 'work-root',
     builder: (context, state) => const WorkRootScreen(),
     routes: [
+      GoRoute(
+        path: 'progress-record',
+        name: 'work-progress-record',
+        builder: (context, state) =>
+            ProgressRecordScreen(projectId: _queryInt(state, 'projectId')),
+      ),
       GoRoute(
         path: 'tasks',
         name: 'work-tasks',
@@ -96,6 +103,7 @@ final List<RouteBase> workRoutes = [
         path: 'task-edit',
         name: 'work-task-edit',
         builder: (context, state) => WorkTaskEditScreen(
+          initialProjectId: _queryInt(state, 'projectId'),
           taskId: _queryInt(state, 'id'),
           initialDate: state.uri.queryParameters['date'],
           initialStatus: _queryInt(state, 'status'),

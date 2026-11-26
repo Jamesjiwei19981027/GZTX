@@ -241,7 +241,7 @@ class _MessagesRootScreenState extends State<MessagesRootScreen> {
               AppListTile(
                 leading: MessageAvatar(label: channel.name, isChannel: true),
                 title: channel.name,
-                subtitle: '项目公共频道 #${channel.key}',
+                subtitle: '项目公共频道',
                 onTap: () => context.push(
                   '/messages/chat/${channel.id}'
                   '?type=channel&name=${Uri.encodeComponent(channel.name)}',

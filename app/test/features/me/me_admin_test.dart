@@ -591,9 +591,9 @@ void main() {
     await tester.pumpWidget(harness.wrap(_ssoConfig(harness)));
     await tester.pumpAndSettle();
 
-    // 只读参数清单（后端无写入接口）
-    expect(find.text('服务端需配置的参数（只读）'), findsOneWidget);
-    expect(find.text('/api/v1/sso/{provider}/callback'), findsOneWidget);
+    expect(find.text('接入企业单点登录'), findsOneWidget);
+    expect(find.text('请由企业身份服务管理员配置登录地址、应用凭证和回调地址。'), findsOneWidget);
+    expect(find.text('/api/v1/sso/{provider}/callback'), findsNothing);
 
     await tester.tap(find.byType(AppSwitch).first);
     await tester.pumpAndSettle();

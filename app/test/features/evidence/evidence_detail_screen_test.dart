@@ -46,7 +46,7 @@ void main() {
     expect(find.text('完成交互原型评审，附评审纪要与验收清单。'), findsWidgets);
     expect(find.text('已提交'), findsNWidgets(2));
     expect(find.text('文档'), findsNWidgets(2));
-    expect(find.text('材料编号 #91'), findsOneWidget);
+    expect(find.text('材料编号 #91'), findsNothing);
     expect(find.text('材料信息'), findsOneWidget);
     expect(find.text('支撑文件（1）'), findsOneWidget);
     expect(find.text('交互评审纪要.pdf'), findsOneWidget);
@@ -127,7 +127,7 @@ void main() {
     expect(find.text('暂无访问权限'), findsOneWidget);
   });
 
-  testWidgets('点击文件弹出文件信息，并说明后端未提供下载接口', (tester) async {
+  testWidgets('点击文件可打开预览、分享和保存', (tester) async {
     final helper = baseHelper();
     helper.whenGet('/evidence/91', packageJson(files: [fileJson()]));
 
@@ -141,8 +141,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('文件信息'), findsOneWidget);
-    expect(find.text('#501'), findsOneWidget);
-    expect(find.textContaining('暂未提供材料文件下载接口'), findsOneWidget);
+    expect(find.text('打开预览'), findsOneWidget);
+    expect(find.text('保存文件'), findsOneWidget);
+    expect(find.text('分享文件'), findsOneWidget);
   });
 
   testWidgets('没有附件时给出明确说明', (tester) async {
@@ -398,9 +399,41 @@ void main() {
     await settle(tester);
 
     expect(
-      find.textContaining('只有 pending_review 状态能确认'),
+      find.textContaining('仅待负责人确认的材料可以审核'),
       findsWidgets,
     );
+    resetToastForTesting();
+  });
+
+  testWidgets('进度冲突展示差异，明确选择后才强制覆盖', (tester) async {
+    final helper = baseHelper();
+    helper.whenGet(
+        '/evidence/91', packageJson(status: 'pending_review', canReview: true));
+    helper.whenPost(
+        '/evidence/91/review',
+        {
+          'code': 40909,
+          'message': '节点进度已经更新',
+          'data': {
+            'current_progress': {'percent': 80, 'status': 'reached'},
+            'proposed_progress': {'percent': 60, 'status': 'in_progress'},
+          },
+        },
+        statusCode: 409);
+    await pumpEvidenceScreen(tester,
+        EvidenceDetailScreen(api: buildEvidenceApi(helper), packageId: 91));
+    await settle(tester);
+    await tester.tap(find.text('确认采纳'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('当前进度 80% · 已完成'), findsOneWidget);
+    expect(find.textContaining('材料进度 60% · 进行中'), findsOneWidget);
+    expect(helper.history.last.body['force_overwrite'], isNull);
+    helper.whenPost('/evidence/91/review', packageJson(status: 'adopted'));
+    await tester.tap(find.text('强制覆盖'));
+    await tester.pumpAndSettle();
+    expect(helper.history.last.body['force_overwrite'], true);
+    expect(find.text('已采纳'), findsWidgets);
     resetToastForTesting();
   });
 }

@@ -1,3 +1,8 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -33,6 +38,8 @@ class EvidenceDetailScreen extends StatefulWidget {
 class _EvidenceDetailScreenState extends State<EvidenceDetailScreen> {
   EvidencePackage? _package;
   String? _nodeTitle;
+  String? _submitterName;
+  bool _downloading = false;
   bool _loading = true;
   String? _error;
   bool _forbidden = false;
@@ -58,19 +65,25 @@ class _EvidenceDetailScreenState extends State<EvidenceDetailScreen> {
         _package = package;
         _loading = false;
       });
-      final title = await widget.api.loadNodeTitle(package.nodeId);
-      if (!mounted || title == null) return;
-      setState(() => _nodeTitle = title);
+      final details = await Future.wait([
+        widget.api.loadNodeTitle(package.nodeId),
+        widget.api.submitterName(package)
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _nodeTitle = details[0];
+        _submitterName = details[1];
+      });
     } on AuthException catch (error) {
-      _fail(error.message);
-    } on NetworkException catch (error) {
-      _fail('${error.message}，请检查网络后重试');
+      _fail(_displayMessage(error, '登录已失效，请重新登录'));
+    } on NetworkException {
+      _fail('网络连接异常，请检查网络后重试');
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
         _loading = false;
         _forbidden = error.statusCode == 403;
-        _error = error.message;
+        _error = _displayMessage(error, '暂时无法查看材料，请稍后重试。');
       });
     } catch (error) {
       _fail('加载材料详情失败，请稍后重试');
@@ -85,56 +98,154 @@ class _EvidenceDetailScreenState extends State<EvidenceDetailScreen> {
     });
   }
 
+  String _displayMessage(AppException error, String fallback) {
+    final message = error.message.trim();
+    if (!RegExp(r'[\u3400-\u9fff]').hasMatch(message) ||
+        RegExp(r'[A-Za-z]{3,}|[A-Za-z]+_[A-Za-z]+|#\d+').hasMatch(message)) {
+      return fallback;
+    }
+    return message;
+  }
+
   Future<void> _showFileSheet(EvidenceFileRef file) async {
-    await showAppBottomSheet<void>(
-      context: context,
-      title: '文件信息',
-      builder: (context) {
-        final isDark = isDarkMode(context);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.sm,
-            AppSpacing.lg,
-            AppSpacing.xxl,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                file.name,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
-                  color: isDark
-                      ? AppColors.darkTextPrimary
-                      : AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _MetaRow(label: '类型', value: evidenceKindLabel(file.kind)),
-              _MetaRow(label: '大小', value: file.sizeLabel),
-              _MetaRow(label: '文件编号', value: '#${file.fileId}'),
-              const SizedBox(height: AppSpacing.md),
-              const EvidenceBanner(
-                message: '后端暂未提供材料文件下载接口，当前只能查看文件信息，'
-                    '无法在应用内预览或下载（已写入回传报告的接口问题）',
-                type: EvidenceBannerType.warning,
-                icon: 'info',
-              ),
-              const SizedBox(height: AppSpacing.md),
-              AppButton(
-                label: '知道了',
-                variant: AppButtonVariant.secondary,
-                isFullWidth: true,
-                onPressed: () => Navigator.of(context).maybePop(),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+    if (_downloading) return;
+    final action = await showAppBottomSheet<String>(
+        context: context,
+        title: file.name,
+        builder: (sheetContext) =>
+            Column(mainAxisSize: MainAxisSize.min, children: [
+              _MetaRow(label: '文件信息', value: file.typeLabel),
+              for (final action in ['打开预览', '分享文件', '保存文件'])
+                ListTile(
+                    title: Text(action),
+                    onTap: () => Navigator.pop(sheetContext, action)),
+            ]));
+    if (action == null || !mounted) return;
+    setState(() => _downloading = true);
+    try {
+      final bytes = await widget.api.download(file);
+      if (!mounted) return;
+      final cleanName =
+          file.name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_');
+      final name = cleanName.isEmpty || cleanName == '.' || cleanName == '..'
+          ? '材料附件'
+          : cleanName;
+      if (action == '保存文件') {
+        final result = await FilePicker.saveFile(fileName: name, bytes: bytes);
+        if (result != null) {
+          if (!Platform.isAndroid && !Platform.isIOS) {
+            await File.fromUri(result).writeAsBytes(bytes, flush: true);
+          }
+          if (mounted) showAppToast(context, '附件已保存', type: ToastType.success);
+        }
+      } else {
+        final temp = await getTemporaryDirectory();
+        final directory = await temp.createTemp('evidence-');
+        final cached = await File('${directory.path}/$name')
+            .writeAsBytes(bytes, flush: true);
+        if (!mounted) return;
+        if (action == '打开预览') {
+          final opened = await OpenFilex.open(cached.path);
+          if (opened.type != ResultType.done) {
+            throw ApiException('系统无法预览此格式，可选择保存或分享');
+          }
+        } else {
+          final box = context.findRenderObject() as RenderBox?;
+          await SharePlus.instance.share(ShareParams(
+              files: [XFile(cached.path)],
+              sharePositionOrigin: box == null
+                  ? null
+                  : box.localToGlobal(Offset.zero) & box.size));
+        }
+      }
+    } on AppException catch (error) {
+      if (mounted) {
+        showAppToast(context, _displayMessage(error, '未能处理附件，请稍后重试。'),
+            type: ToastType.error);
+      }
+    } catch (_) {
+      if (mounted) showAppToast(context, '处理附件失败，请重试', type: ToastType.error);
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
+
+  Future<EvidencePackage?> _review(
+      {required int packageId,
+      required String decision,
+      String? reason}) async {
+    try {
+      return await widget.api.reviewEvidence(
+          packageId: packageId, decision: decision, reason: reason);
+    } on ApiException catch (error) {
+      if (error.statusCode != 409 || !mounted) rethrow;
+      if (error.code == 40901 && error.message.contains('pending_review')) {
+        throw ApiException('材料状态已改变，仅待负责人确认的材料可以审核。请刷新查看最新状态。',
+            statusCode: 409);
+      }
+      final detail = error.detail;
+      final diff = detail is Map ? detail['diff'] ?? detail : null;
+      final current = diff is Map
+          ? diff['current_progress'] ??
+              diff['new_progress'] ??
+              diff['current_percent']
+          : null;
+      final proposed = diff is Map
+          ? diff['proposed_progress'] ??
+              diff['evidence_progress'] ??
+              diff['old_progress'] ??
+              diff['proposed_percent']
+          : null;
+      String? describe(dynamic progress) {
+        if (progress is num) return '$progress%';
+        if (progress is String) {
+          final value = num.tryParse(progress.replaceFirst('%', ''));
+          if (value != null) return '$value%';
+        }
+        if (progress is Map) {
+          final percent = progress['progress_percent'] ??
+              progress['percent'] ??
+              progress['percentage'];
+          final phase = switch (progress['status']) {
+            'done' || 'completed' || 'reached' => '已完成',
+            'in_progress' => '进行中',
+            'pending' || 'todo' => '未开始',
+            'blocked' => '受阻',
+            _ => ''
+          };
+          final value = [
+            if (percent is num) '$percent%',
+            if (phase.isNotEmpty) phase
+          ].join(' · ');
+          if (value.isNotEmpty) return value;
+        }
+        return null;
+      }
+
+      final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+                  title: const Text('节点进度已有变化'),
+                  content: Text([
+                    _displayMessage(error, '采纳这份材料会覆盖当前节点进度。'),
+                    if (describe(current) case final value?) '当前进度 $value',
+                    if (describe(proposed) case final value?) '材料进度 $value'
+                  ].join('\n')),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(dialogContext, false),
+                        child: const Text('保留当前进度')),
+                    TextButton(
+                        onPressed: () => Navigator.pop(dialogContext, true),
+                        child: const Text('强制覆盖')),
+                  ]));
+      if (confirmed != true || !mounted) return null;
+      return widget.api.reviewEvidence(
+          packageId: packageId,
+          decision: decision,
+          reason: reason,
+          forceOverwrite: true);
+    }
   }
 
   Future<void> _handleAdopt() async {
@@ -145,23 +256,26 @@ class _EvidenceDetailScreenState extends State<EvidenceDetailScreen> {
       _reviewError = null;
     });
     try {
-      final updated = await widget.api.reviewEvidence(
+      final updated = await _review(
         packageId: package.id,
         decision: 'adopted',
       );
       if (!mounted) return;
       setState(() {
-        _package = updated;
+        if (updated != null) _package = updated;
         _reviewing = false;
       });
-      showAppToast(context, '已确认采纳', type: ToastType.success);
+      if (updated != null) {
+        showAppToast(context, '已确认采纳', type: ToastType.success);
+      }
     } on ApiException catch (error) {
       if (!mounted) return;
+      final message = _displayMessage(error, '确认采纳失败，请稍后重试');
       setState(() {
         _reviewing = false;
-        _reviewError = error.message;
+        _reviewError = message;
       });
-      showAppToast(context, error.message, type: ToastType.error);
+      showAppToast(context, message, type: ToastType.error);
     } catch (error) {
       if (!mounted) return;
       const msg = '确认采纳失败，请稍后重试';
@@ -194,24 +308,27 @@ class _EvidenceDetailScreenState extends State<EvidenceDetailScreen> {
     });
 
     try {
-      final updated = await widget.api.reviewEvidence(
+      final updated = await _review(
         packageId: package.id,
         decision: 'rejected',
         reason: reason.isEmpty ? null : reason,
       );
       if (!mounted) return;
       setState(() {
-        _package = updated;
+        if (updated != null) _package = updated;
         _reviewing = false;
       });
-      showAppToast(context, '已驳回材料', type: ToastType.success);
+      if (updated != null) {
+        showAppToast(context, '已驳回材料', type: ToastType.success);
+      }
     } on ApiException catch (error) {
       if (!mounted) return;
+      final message = _displayMessage(error, '驳回失败，请稍后重试');
       setState(() {
         _reviewing = false;
-        _reviewError = error.message;
+        _reviewError = message;
       });
-      showAppToast(context, error.message, type: ToastType.error);
+      showAppToast(context, message, type: ToastType.error);
     } catch (error) {
       if (!mounted) return;
       const msg = '驳回失败，请稍后重试';
@@ -274,11 +391,9 @@ class _EvidenceDetailScreenState extends State<EvidenceDetailScreen> {
         formatDisplayDateTime(parseApiDateTime(package.submittedAt));
     final isMine = widget.currentUserId != null &&
         package.submitterUserId == widget.currentUserId;
-    final submitterLabel = isMine
-        ? '我'
-        : (package.submitterUserId == null
-            ? '未知提报人'
-            : '用户 #${package.submitterUserId}');
+    final submitterLabel = package.submitterName ??
+        _submitterName ??
+        (isMine ? auth?.currentUser?.displayName ?? '我' : '项目成员');
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -298,10 +413,6 @@ class _EvidenceDetailScreenState extends State<EvidenceDetailScreen> {
               EvidenceStatusChip(
                 label: package.kindLabel,
                 tone: EvidenceChipTone.primary,
-              ),
-              EvidenceStatusChip(
-                label: '材料编号 #${package.id}',
-                tone: EvidenceChipTone.neutral,
               ),
             ],
           ),
@@ -474,7 +585,7 @@ class _EvidenceDetailScreenState extends State<EvidenceDetailScreen> {
               children: [
                 _InfoRow(
                   label: '责任事项',
-                  value: _nodeTitle ?? '责任事项 #${package.nodeId}',
+                  value: _nodeTitle ?? '关联事项',
                 ),
                 const EvidenceDivider(),
                 _InfoRow(
@@ -500,15 +611,17 @@ class _EvidenceDetailScreenState extends State<EvidenceDetailScreen> {
                   label: '提交时间',
                   value: submittedAt.isEmpty ? '未记录' : submittedAt,
                 ),
-                const EvidenceDivider(),
-                _InfoRow(label: '材料编号', value: '#${package.id}'),
               ],
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
-          const EvidenceBanner(
-            message: '材料提交后进入待验收状态，请等待授权负责人确认',
-          ),
+          EvidenceBanner(
+              message: switch (package.status) {
+            'adopted' => '负责人已采纳这份材料。',
+            'rejected' => '材料已退回，请核对审核意见后补交。',
+            'superseded' => '此材料已有更新版本。',
+            _ => '材料提交后进入待验收状态，请等待授权负责人确认',
+          }),
           const SizedBox(height: AppSpacing.lg),
           AppButton(
             label: '刷新状态',

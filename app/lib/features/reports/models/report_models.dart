@@ -13,6 +13,7 @@ import '../../../core/time/time_utils.dart';
 /// 汇报状态中文文案
 const Map<String, String> reportStatusLabels = {
   'draft': '草稿',
+  'revision_required': '待修改重提',
   'submitted': '已正式提交',
   'aggregated': '已聚合到项目汇报',
 };
@@ -150,8 +151,7 @@ class ReportSource {
     return '关联$typeLabel';
   }
 
-  String get detail =>
-      sourceId == null ? typeLabel : '$typeLabel · 编号 ${sourceId!}';
+  String get detail => typeLabel;
 
   factory ReportSource.fromJson(Map<String, dynamic> json) {
     return ReportSource(
@@ -213,7 +213,36 @@ class AgentReport {
   final bool canReview;
   final ReportReviewResult? review;
 
+  ({String completed, String inProgress}) get editableSections {
+    final completed = payloadJson['completed'];
+    final inProgress = payloadJson['in_progress'];
+    // 旧版提交接口会保留修订前的 payload 字段，最新修订应读取本次提交的正文。
+    final revision = payloadJson['revision'];
+    if ((revision is! num || revision <= 0) &&
+        (completed is String || inProgress is String)) {
+      return (
+        completed: completed is String ? completed : '',
+        inProgress: inProgress is String ? inProgress : ''
+      );
+    }
+    const first = '【已完成】\n';
+    const second = '【进行中 / 风险】\n';
+    if (summaryText.startsWith(second)) {
+      return (completed: '', inProgress: summaryText.substring(second.length));
+    }
+    final divider = summaryText.indexOf('\n\n$second');
+    if (summaryText.startsWith(first) && divider >= first.length) {
+      return (
+        completed: summaryText.substring(first.length, divider),
+        inProgress: summaryText.substring(divider + 2 + second.length)
+      );
+    }
+    return (completed: summaryText, inProgress: '');
+  }
+
   bool get isSubmitted => status == 'submitted' || status == 'aggregated';
+  bool get requiresRevision =>
+      status == 'revision_required' || review?.decision == 'returned';
   bool get isUnread => !read && (readAt == null || readAt!.isEmpty);
   String get statusLabel => reportStatusLabel(status);
   String get summaryPreview {
@@ -301,6 +330,11 @@ class AgentReport {
               : null)),
     );
   }
+
+  bool isInboxDelivery(int project, int recipient) =>
+      projectId == project &&
+      authorUserId != recipient &&
+      (parentUserId == null || parentUserId == recipient);
 }
 
 class ReportReviewResult {
@@ -519,23 +553,54 @@ class LeadershipReport {
 }
 
 /// 智能体对话回复
+bool isAgentError(Map<dynamic, dynamic> message, String content) {
+  final meta = message['metadata'] ?? message['meta_json'] ?? message['meta'];
+  return message['is_fallback'] == true ||
+      message['is_error'] == true ||
+      message['error'] != null ||
+      (meta is Map &&
+          (meta['error'] == true ||
+              meta['ai_status'] == 'unavailable' ||
+              meta['llm_error'] != null)) ||
+      RegExp('^(?:（助手）|助手提示[：:]|抱歉[，,])?.{0,10}(?:模型未配置|模型不可用|未配置.{0,6}模型|模型尚未配置|无法读取节点)')
+          .hasMatch(content) ||
+      content.contains('FakeLLM');
+}
+
+String agentQuestionFromHistory(String content, {required bool includesNote}) {
+  if (includesNote && content.startsWith('【当前阅读笔记：')) {
+    const divider = '\n\n用户问题：';
+    final index = content.lastIndexOf(divider);
+    if (index >= 0) return content.substring(index + divider.length);
+  }
+  return content;
+}
+
+String agentAnswerText(String content, {required bool failed}) {
+  if (failed) return '助手暂时无法生成答复，请稍后重试。';
+  return content.replaceFirst(RegExp(r'\s*\[当前通道禁止提交材料工具\]\s*$'), '').trim();
+}
+
 class AgentChatReply {
   const AgentChatReply({
     required this.sessionId,
+    this.isError = false,
     required this.reply,
     required this.channel,
   });
 
   final int sessionId;
+  final bool isError;
   final String reply;
   final String channel;
 
   factory AgentChatReply.fromJson(Map<String, dynamic> json) {
     return AgentChatReply(
+      isError: isAgentError(json, json['reply']?.toString() ?? ''),
       sessionId: (json['session_id'] as num?)?.toInt() ?? 0,
       reply: (json['reply'] as String?)?.trim().isNotEmpty == true
           ? json['reply'] as String
-          : '已记录您提供的事实与进展。',
+          : '',
       channel: (json['channel'] as String?) ?? 'web',
     );
   }

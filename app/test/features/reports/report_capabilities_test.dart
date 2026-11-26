@@ -8,6 +8,30 @@ import 'package:worktodo_app/features/reports/services/report_draft_store.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('结构化汇报和旧服务端摘要都保留栏内的多个自然段', () {
+    const completed = '完成第一阶段。\n\n验收了移动端。';
+    const risks = '等待排期。\n\n供应商将在周五交付。';
+    AgentReport report(String summary, Map<String, dynamic> fields) =>
+        AgentReport.fromJson(
+            {'id': 7, 'summary_text': summary, 'payload_json': fields});
+    expect(
+        report('概要', {'completed': completed, 'in_progress': risks})
+            .editableSections,
+        (completed: completed, inProgress: risks));
+    expect(
+        report('【已完成】\n$completed\n\n【进行中 / 风险】\n$risks', {}).editableSections,
+        (completed: completed, inProgress: risks));
+    expect(report(completed, {}).editableSections,
+        (completed: completed, inProgress: ''));
+    expect(
+        report('【已完成】\n$completed\n\n【进行中 / 风险】\n$risks', {
+          'revision': 1,
+          'completed': '上次的结论',
+          'in_progress': '上次的风险'
+        }).editableSections,
+        (completed: completed, inProgress: risks));
+  });
+
   group('直属领导判定（resolveDirectSupervisor）', () {
     final members = [
       const ReportMember(userId: 11, displayName: '张三', role: 'member'),
@@ -62,7 +86,7 @@ void main() {
       expect(res.role, equals('项目负责人'));
     });
 
-    test('直属领导不在项目成员列表中时安全回退展示编号', () {
+    test('直属领导不在项目成员列表中时展示人轴角色', () {
       final res = resolveDirectSupervisor(
         members: members,
         currentUserId: 11,
@@ -71,7 +95,7 @@ void main() {
       expect(res.isValid, isTrue);
       expect(res.status, equals('confirmed'));
       expect(res.isSelf, isFalse);
-      expect(res.name, contains('99'));
+      expect(res.name, '人轴直属领导');
       expect(res.role, equals('人轴直属领导'));
     });
   });
@@ -276,6 +300,33 @@ void main() {
   });
 
   group('错误信息中文转换（reportErrorMessage）', () {
+    test('404 优先翻译已知业务码，未知枚举和数据库编号不会展示', () {
+      expect(
+          reportErrorMessage(
+              ApiException('project_not_found', statusCode: 404)),
+          '项目不存在或已被删除');
+      expect(reportErrorMessage(ApiException('item_missing', statusCode: 404)),
+          '汇报不存在或已被删除');
+      expect(reportErrorMessage(ApiException('记录 #128 尚未处理', statusCode: 409)),
+          '操作失败，请稍后重试');
+      expect(
+          reportErrorMessage(ValidationException('invalid_param', errors: {})),
+          '请检查填写的内容后重试');
+    });
+
+    test('会话恢复只展示原问题，降级回复不会作为进展，真实回答去除内部提示', () {
+      final reply = AgentChatReply.fromJson(
+          {'session_id': 99, 'reply': 'raw debug', 'is_fallback': true});
+      expect(reply.isError, isTrue);
+      expect(agentAnswerText(reply.reply, failed: reply.isError),
+          '助手暂时无法生成答复，请稍后重试。');
+      expect(
+          agentAnswerText('本周进展顺利。 [当前通道禁止提交材料工具]', failed: false), '本周进展顺利。');
+      expect(
+          agentQuestionFromHistory('【当前阅读笔记：纪要】\n记录原文。\n\n用户问题：下一步要做什么？',
+              includesNote: true),
+          '下一步要做什么？');
+    });
     test('网络异常与凭证异常返回中文提示', () {
       expect(
         reportErrorMessage(NetworkException('timeout')),
@@ -293,7 +344,8 @@ void main() {
 
     test('后端业务枚举英文错误码翻译为中文', () {
       expect(
-        reportErrorMessage(ApiException('member_agent_binding_not_found', statusCode: 422)),
+        reportErrorMessage(
+            ApiException('member_agent_binding_not_found', statusCode: 422)),
         contains('尚未绑定项目汇报智能体'),
       );
       expect(
@@ -301,7 +353,8 @@ void main() {
         contains('请填写工作事实'),
       );
       expect(
-        reportErrorMessage(ApiException('report_sources_empty', statusCode: 422)),
+        reportErrorMessage(
+            ApiException('report_sources_empty', statusCode: 422)),
         contains('暂无任务、进度、资料或对话输入'),
       );
       expect(

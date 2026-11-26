@@ -13,6 +13,7 @@ import '../data/knowledge_repository.dart';
 import '../data/voice_input.dart';
 import '../widgets/knowledge_state_container.dart';
 import 'personal_knowledge_view.dart';
+import 'all_personal_knowledge_view.dart';
 import 'project_knowledge_view.dart';
 
 /// 知识 Tab 根页：选项目 → 在“我的知识”和“项目知识”之间切换。
@@ -49,10 +50,10 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
     _api = api;
     _projectId = projectId;
     _userId = user?.id;
-    if (projectId == null || projectId <= 0) return;
     _repository = KnowledgeRepository(api);
     _transcriber = ApiVoiceTranscriber(api: api);
     _recorder = NativeKnowledgeRecorder();
+    if (projectId == null || projectId <= 0) return;
     _personal = PersonalKnowledgeController(
       repository: _repository!,
       projectId: projectId,
@@ -93,6 +94,9 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
       context: context,
       title: '选择项目',
       actions: [
+        AppActionSheetItem(
+            label: '全部项目',
+            onPressed: () => context.authStateRead.selectAllProjects()),
         for (final project in projects)
           AppActionSheetItem(
             label:
@@ -117,8 +121,10 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
       actions: [
         IconButton(
           tooltip: '问知识助手',
-          onPressed:
-              concrete ? () => context.pushNamed('knowledge-chat') : null,
+          onPressed: auth.currentUser == null
+              ? null
+              : () => context.pushNamed('knowledge-chat',
+                  queryParameters: {if (!concrete) 'projectId': '0'}),
           icon: const AppIcon('ai', size: 18),
         ),
       ],
@@ -126,16 +132,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _projectBar(context, projects, project),
-          if (!concrete)
-            const Expanded(
-              child: KnowledgeStateContainer(
-                child: AppEmptyState(
-                  title: '先选择一个项目',
-                  description: '选择项目后，就能记录、整理和查找自己的知识',
-                ),
-              ),
-            )
-          else ...[
+          ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.lg,
@@ -154,20 +151,44 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             ),
             const SizedBox(height: AppSpacing.sm),
             Expanded(
-              child: _tab == _KnowledgeTab.personal
-                  ? PersonalKnowledgeView(
-                      controller: _personal!,
-                      companyId: auth.currentCompany?.id ?? 0,
-                      transcriber: _transcriber,
-                      recorder: _recorder!,
-                    )
-                  : ProjectKnowledgeView(
-                      controller: _project!,
-                      onSavedToPersonal: () {
-                        _personal?.load();
-                        setState(() => _tab = _KnowledgeTab.personal);
-                      },
-                    ),
+              child: !concrete
+                  ? (_tab == _KnowledgeTab.personal
+                      ? AllPersonalKnowledgeView(
+                          key: ValueKey((
+                            auth.currentUser?.id,
+                            auth.currentCompany?.id,
+                            Object.hashAll(projects.map((p) => p.id))
+                          )),
+                          repository: _repository!,
+                          userId: auth.currentUser?.id ?? 0,
+                          companyId: auth.currentCompany?.id ?? 0,
+                          projects: projects,
+                          recorder: _recorder!,
+                          transcriber: _transcriber!)
+                      : KnowledgeStateContainer(
+                          child: AppEmptyState(
+                              title: '先选择一个项目',
+                              description: '选择项目即可查看团队知识与项目百科',
+                              actionLabel: projects.isEmpty ? null : '选择项目',
+                              onAction: projects.isEmpty
+                                  ? null
+                                  : () => _chooseProject(projects))))
+                  : _tab == _KnowledgeTab.personal
+                      ? PersonalKnowledgeView(
+                          key: ValueKey(_personal!.projectId),
+                          controller: _personal!,
+                          companyId: auth.currentCompany?.id ?? 0,
+                          transcriber: _transcriber,
+                          recorder: _recorder!,
+                        )
+                      : ProjectKnowledgeView(
+                          key: ValueKey(_project!.projectId),
+                          controller: _project!,
+                          onSavedToPersonal: () {
+                            _personal?.load();
+                            setState(() => _tab = _KnowledgeTab.personal);
+                          },
+                        ),
             ),
           ],
         ],
@@ -208,7 +229,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
             const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: Text(
-                project?.name ?? '未选择项目',
+                project?.name ?? '全部项目',
                 textAlign: TextAlign.right,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

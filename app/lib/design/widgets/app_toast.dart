@@ -31,6 +31,7 @@ void showAppToast(
   BuildContext context,
   String message, {
   ToastType type = ToastType.info,
+  bool atBottom = false,
   Duration duration = const Duration(seconds: 2),
 }) {
   // 1. 取消正在计时的旧 Toast 定时器，防止旧定时器回调触发二次 dispose
@@ -72,7 +73,8 @@ void showAppToast(
 
   entry = OverlayEntry(
     builder: (ctx) => Positioned(
-      top: MediaQuery.of(ctx).padding.top + 20,
+      top: atBottom ? null : MediaQuery.paddingOf(ctx).top + 20,
+      bottom: atBottom ? MediaQuery.paddingOf(ctx).bottom + 20 : null,
       left: 20,
       right: 20,
       child: Center(

@@ -179,30 +179,11 @@ class _AdminSsoConfigScreenState extends State<AdminSsoConfigScreen> {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     const MeCard(
-                      title: '服务端需配置的参数（只读）',
-                      footer: '这些参数由服务端环境变量与 IdP 元数据提供，当前版本后端未开放写入接口，'
-                          '因此 APP 内只展示清单，不提供假保存（已上报）',
+                      title: '接入企业单点登录',
                       children: [
                         MeInfoRow(
-                          label: 'Issuer URL',
-                          value: '服务端环境变量',
-                        ),
-                        MeInfoRow(label: 'Client ID', value: '服务端环境变量'),
-                        MeInfoRow(
-                          label: 'Client Secret',
-                          value: '服务端加密存储',
-                        ),
-                        MeInfoRow(
-                          label: '授权回调地址',
-                          value: '/api/v1/sso/{provider}/callback',
-                        ),
-                        MeInfoRow(
-                          label: 'SAML Entity ID',
-                          value: '服务端环境变量',
-                        ),
-                        MeInfoRow(
-                          label: 'SAML SSO URL',
-                          value: '服务端环境变量',
+                          label: '身份服务',
+                          value: '请由企业身份服务管理员配置登录地址、应用凭证和回调地址。',
                           showDivider: false,
                         ),
                       ],

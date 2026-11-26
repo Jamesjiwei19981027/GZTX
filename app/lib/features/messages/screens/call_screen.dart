@@ -238,9 +238,7 @@ class _CallScreenState extends State<CallScreen> {
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.md),
             child: Text(
-              session.ended
-                  ? '通话已结束（会话 #${session.id}）'
-                  : '通话会话 #${session.id} 已创建',
+              session.ended ? '通话已结束' : '通话记录已建立',
               style: const TextStyle(fontSize: 12, color: Color(0xFF8E97A6)),
             ),
           )
@@ -255,8 +253,7 @@ class _CallScreenState extends State<CallScreen> {
           ),
         const SizedBox(height: AppSpacing.lg),
         const Text(
-          '本安装包尚未接入实时音频采集与播放（需 flutter_webrtc 与 TURN，已提交共享改动申请）；'
-          '当前只建立并结束通话会话记录',
+          '当前可记录通话邀请。实时通话尚未开通，可以返回聊天发送消息。',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12, height: 1.6, color: Color(0xFF6B7280)),
         ),

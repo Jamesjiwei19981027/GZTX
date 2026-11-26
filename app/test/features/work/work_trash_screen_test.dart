@@ -28,8 +28,8 @@ void main() {
     expect(find.textContaining('保留 30 天'), findsOneWidget);
     expect(find.text('旧版需求评审文档归档'), findsOneWidget);
     expect(find.text('恢复'), findsOneWidget);
-    // 后端无物理删除接口前，不展示彻底删除按钮，避免误导用户
-    expect(find.text('彻底删除'), findsNothing);
+    expect(find.byTooltip('彻底删除'), findsOneWidget);
+    expect(find.text('清空'), findsOneWidget);
 
     // 点击恢复
     await tester.tap(find.text('恢复'));
@@ -42,7 +42,7 @@ void main() {
     expect(harness.api.tasks.any((t) => t.id == 991), isTrue);
   });
 
-  testWidgets('回收站不提供伪彻底删除按钮，只支持恢复', (tester) async {
+  testWidgets('彻底删除须确认，确认后从回收站移除且无法恢复', (tester) async {
     final harness = await WorkTestHarness.create();
     final trashItem = WorkTask.fromJson(buildTaskJson(
       id: 992,
@@ -58,10 +58,15 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // 验证绝无“彻底删除”按钮，也没有“已彻底删除”的 Toast 提示
-    expect(find.text('彻底删除'), findsNothing);
-    expect(find.text('已彻底删除'), findsNothing);
-    expect(find.text('恢复'), findsOneWidget);
+    await tester.tap(find.byTooltip('彻底删除'));
+    await tester.pumpAndSettle();
+    expect(harness.api.trash.single.id, 992);
+    await tester.tap(find.text('彻底删除'));
+    await tester.pumpAndSettle();
+    expect(harness.api.trash, isEmpty);
+    expect(find.text('回收站空空如也'), findsOneWidget);
+    expect(find.text('任务已彻底删除'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('回收站为空时展示空状态提示', (tester) async {

@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 
+import 'data/axis_view_models.dart';
 import 'screens/axis_audit_screen.dart';
 import 'screens/axis_delegations_screen.dart';
 import 'screens/axis_edit_responsibility_screen.dart';
@@ -21,7 +22,10 @@ final List<RouteBase> axisRoutes = [
   GoRoute(
     path: '/axis',
     name: 'axis-root',
-    builder: (context, state) => const AxisRootScreen(),
+    builder: (context, state) => AxisRootScreen(
+      initialProjectId: _projectIdOf(state),
+      initialTab: state.uri.queryParameters['overview'] == 'true' ? AxisViewTab.overview : AxisViewTab.mine,
+    ),
     routes: [
       GoRoute(
         path: 'person/:id',

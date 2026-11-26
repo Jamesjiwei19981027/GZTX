@@ -155,7 +155,7 @@ void main() {
     expect(find.text('重点待办与跟进'), findsOneWidget);
   });
 
-  testWidgets('点击人轴锁定事项时触发只读提示，不直接修改', (tester) async {
+  testWidgets('点击人轴锁定事项的责任链直达对应节点且不修改任务', (tester) async {
     addTearDown(resetToastForTesting);
     tester.view.physicalSize = const Size(430, 1400);
     tester.view.devicePixelRatio = 1.0;
@@ -181,15 +181,14 @@ void main() {
       of: targetTile,
       matching: find.bySemanticsLabel('完成任务'),
     );
-    expect(toggleButton, findsOneWidget);
-    await tester.tap(toggleButton);
-    await tester.pump();
-
-    // 验证提示 Toast 出现
-    expect(find.text('该事项由人轴责任节点同步，请在责任节点中更新进度'), findsOneWidget);
-
-    // 消化 Toast 定时器
-    await tester.pump(const Duration(seconds: 3));
+    expect(toggleButton, findsNothing);
+    final link =
+        find.descendant(of: targetTile, matching: find.text('责任链 · 查看节点'));
+    expect(link, findsOneWidget);
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+    expect(find.text('责任节点目标页'), findsOneWidget);
+    expect(harness.api.completeTaskCallCount, 0);
   });
 
   testWidgets('启动时登录态初始化未完成时不提前加载，待认证成功后才加载工作台', (tester) async {

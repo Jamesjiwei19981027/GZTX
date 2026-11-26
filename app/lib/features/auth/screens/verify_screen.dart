@@ -254,9 +254,7 @@ class _VerifyScreenState extends State<VerifyScreen> {
       }
       setState(() {
         final prefix = channel == AuthChannel.email ? '验证码已发送至该邮箱' : '短信验证码已发送';
-        _actionHint = result.debugCode != null
-            ? '$prefix（调试码: ${result.debugCode}）'
-            : prefix;
+        _actionHint = prefix;
       });
     } catch (e) {
       if (!mounted) return;

@@ -86,7 +86,7 @@ class ProjectMember {
     if (nickname != null) return nickname!;
     if (displayName != null) return displayName!;
     if (username != null) return username!;
-    return '用户$userId';
+    return '未命名成员';
   }
 
   /// 头像首字
@@ -100,7 +100,7 @@ class ProjectMember {
   }
 
   /// 角色中文标签
-  String get roleLabel => isManager ? 'PM 负责人' : '成员';
+  String get roleLabel => isManager ? '项目负责人' : '成员';
 }
 
 /// 项目详情（`GET /projects/{id}`）
@@ -213,7 +213,7 @@ class ProjectPermissions {
 
   /// 当前角色中文标签
   String get roleLabel {
-    if (isPm) return '项目负责人 (PM)';
+    if (isPm) return '项目负责人';
     if (isSuperadmin) return '企业管理员';
     if (canEditAll && viaDelegation) return '受托管理人';
     return '项目成员';
@@ -230,12 +230,24 @@ class ProjectInvitation {
     required this.token,
     required this.status,
     this.expiresAt,
+    this.emailStatus,
+    this.inviteUrl,
   });
 
   final int id;
   final String token;
   final String status;
   final String? expiresAt;
+  final String? emailStatus;
+  final String? inviteUrl;
+
+  String get deliveryMessage => switch (emailStatus) {
+    'sent' => '邀请邮件已发送，请同事查收。',
+    'not_configured' => '企业尚未配置发信服务，请复制链接发给同事。',
+    'failed' => '邀请邮件发送失败，请复制链接发给同事。',
+    'no_email' => '未找到收件邮箱，请复制链接发给同事。',
+    _ => '邀请链接已生成，邮件发送状态未知，可复制链接发给同事。',
+  };
 
   factory ProjectInvitation.fromJson(Map<String, dynamic> json) {
     return ProjectInvitation(
@@ -243,6 +255,8 @@ class ProjectInvitation {
       token: _asString(json['token']) ?? '',
       status: _asString(json['status']) ?? 'pending',
       expiresAt: _asString(json['expires_at']),
+      emailStatus: _asString(json['email_status']) ?? (json['email_sent'] == true ? 'sent' : null),
+      inviteUrl: _asString(json['invite_url']),
     );
   }
 }
@@ -280,7 +294,7 @@ class TaskAssigneeRef {
       name: _asString(json['display_name']) ??
           _asString(json['nickname']) ??
           _asString(json['username']) ??
-          '用户${_asInt(json['user_id']) ?? 0}',
+          '未命名成员',
       roleKey: _asString(json['role_key']),
     );
   }

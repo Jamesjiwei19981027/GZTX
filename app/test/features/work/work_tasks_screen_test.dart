@@ -169,12 +169,16 @@ void main() {
     expect(find.text('分页任务第 120 项'), findsOneWidget);
   });
 
-  testWidgetsAtFixedDay('项目隔离测试：任务列表仅展示当前选中项目任务及个人任务，切换项目后自动刷新', (tester) async {
+  testWidgetsAtFixedDay('项目隔离测试：任务列表仅展示当前选中项目任务及个人任务，切换项目后自动刷新',
+      (tester) async {
     final harness = await WorkTestHarness.create();
     harness.api.tasks = [
-      WorkTask.fromJson(buildTaskJson(id: 801, title: '项目一独有任务', projectId: 1, origin: 'project_link')),
-      WorkTask.fromJson(buildTaskJson(id: 802, title: '项目二独有任务', projectId: 2, origin: 'project_link')),
-      WorkTask.fromJson(buildTaskJson(id: 803, title: '全局个人私有任务', projectId: null, origin: 'personal')),
+      WorkTask.fromJson(buildTaskJson(
+          id: 801, title: '项目一独有任务', projectId: 1, origin: 'project_link')),
+      WorkTask.fromJson(buildTaskJson(
+          id: 802, title: '项目二独有任务', projectId: 2, origin: 'project_link')),
+      WorkTask.fromJson(buildTaskJson(
+          id: 803, title: '全局个人私有任务', projectId: null, origin: 'personal')),
     ];
 
     await tester.pumpWidget(harness.wrap(
@@ -188,7 +192,8 @@ void main() {
     expect(find.text('项目二独有任务'), findsNothing);
 
     // 切换当前项目为项目 2
-    harness.authState.selectProject(const Project(id: 2, name: '项目二', companyId: 1));
+    harness.authState
+        .selectProject(const Project(id: 2, name: '项目二', companyId: 1));
     await tester.pumpAndSettle();
 
     // 验证刷新后显示项目 2 任务与个人任务，排除项目 1 任务
@@ -200,8 +205,10 @@ void main() {
   testWidgetsAtFixedDay('批量模式下切换项目会清空勾选，不会对隐藏的旧项目任务执行批量完成', (tester) async {
     final harness = await WorkTestHarness.create();
     harness.api.tasks = [
-      WorkTask.fromJson(buildTaskJson(id: 801, title: '项目一独有任务', projectId: 1, origin: 'project_link')),
-      WorkTask.fromJson(buildTaskJson(id: 802, title: '项目二独有任务', projectId: 2, origin: 'project_link')),
+      WorkTask.fromJson(buildTaskJson(
+          id: 801, title: '项目一独有任务', projectId: 1, origin: 'project_link')),
+      WorkTask.fromJson(buildTaskJson(
+          id: 802, title: '项目二独有任务', projectId: 2, origin: 'project_link')),
     ];
 
     await tester.pumpWidget(harness.wrap(
@@ -215,7 +222,8 @@ void main() {
     await tester.pump();
     expect(find.text('已选 1 项'), findsOneWidget);
 
-    harness.authState.selectProject(const Project(id: 2, name: '项目二', companyId: 1));
+    harness.authState
+        .selectProject(const Project(id: 2, name: '项目二', companyId: 1));
     await tester.pumpAndSettle();
     expect(find.text('已选 0 项'), findsOneWidget);
 
@@ -260,6 +268,8 @@ void main() {
     final task102 = harness.api.tasks.firstWhere((t) => t.id == 102);
     expect(task102.dueDate, TaskTime.todayKey());
     expect(task102.dueTime, originalTime);
+    expect(find.text('已顺延 1 项任务'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgetsAtFixedDay('批量完成处理被跳过的只读任务并弹出未完成明确提示', (tester) async {
@@ -301,7 +311,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     // 验证提示跳过信息
-    expect(find.text('1 项为只读投影任务未完成'), findsOneWidget);
+    expect(find.text('1 项只读责任链任务已跳过'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
 
     // 验证普通任务完成，只读任务未被标记为完成

@@ -1,7 +1,12 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:worktodo_app/core/api/api_client.dart';
+import 'package:worktodo_app/core/api/token_storage.dart';
+import 'package:worktodo_app/features/evidence/data/evidence_api.dart';
 import 'package:worktodo_app/features/evidence/data/multipart_transport.dart';
 import 'package:worktodo_app/features/evidence/models/evidence_models.dart';
 import 'package:worktodo_app/features/evidence/services/evidence_draft_store.dart';
@@ -11,6 +16,33 @@ import 'helpers/scripted_evidence_api.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('附件下载优先使用材料返回地址，缺省时按文件路径请求且携带用户凭证', () async {
+    final requests = <http.Request>[];
+    final client = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      tokenStorage: InMemoryTokenStorage(access: 'test-access'),
+      httpClient: MockClient((request) async {
+        requests.add(request);
+        return http.Response.bytes([0, 1, 255], 200);
+      }),
+    );
+    final api = EvidenceApi(client);
+    for (final file in [
+      const EvidenceFileRef(
+          fileId: 7,
+          name: '附件.pdf',
+          downloadUrl: '/api/v1/evidence/files/7/download?version=2'),
+      const EvidenceFileRef(fileId: 8, name: '材料.pdf'),
+    ]) {
+      expect(await api.download(file), [0, 1, 255]);
+    }
+    expect(requests.first.url.query, 'version=2');
+    expect(requests.last.url.path, '/api/v1/evidence/files/8/download');
+    for (final request in requests) {
+      expect(request.headers['Authorization'], 'Bearer test-access');
+    }
+  });
 
   group('材料模型', () {
     test('推断材料类型：无文件为文档，同类取该类型，混合为交付物', () {

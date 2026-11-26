@@ -36,7 +36,8 @@ void main() {
     expect(find.text('针对本人的部分'), findsOneWidget);
     expect(find.text('未配置 AI，以下为规则检查'), findsOneWidget);
     expect(find.text('完成状态缺少材料支撑'), findsOneWidget);
-    expect(find.textContaining('#102'), findsOneWidget);
+    expect(find.text('关联事项：1 项'), findsOneWidget);
+    expect(find.textContaining('#102'), findsNothing);
   });
 
   testWidgets('选择人员范围并提交自定义要求，使用新存档接口', (tester) async {

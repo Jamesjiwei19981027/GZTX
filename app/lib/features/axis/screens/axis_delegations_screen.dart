@@ -122,7 +122,7 @@ class _AxisDelegationsScreenState extends State<AxisDelegationsScreen> {
     for (final member in _members) {
       if (member.userId == userId) return member.displayName;
     }
-    return '用户 #$userId';
+    return '已离开项目的成员';
   }
 
   String _actionsLabel(List<String> actions) {
@@ -130,7 +130,7 @@ class _AxisDelegationsScreenState extends State<AxisDelegationsScreen> {
       for (final action in axisDelegationActions) {
         if (action.key == key) return action.label;
       }
-      return key;
+      return '其他授权操作';
     }).join('、');
   }
 
@@ -138,22 +138,23 @@ class _AxisDelegationsScreenState extends State<AxisDelegationsScreen> {
     final member = await showAxisPickerSheet<AxisMember>(
       context: context,
       title: '被授权人',
-      items: _members,
+      items: _members.where((item) => item.userId != _currentUserId).toList(),
       selected: _members
           .where((item) => item.userId == _granteeUserId)
           .fold<AxisMember?>(null, (prev, item) => prev ?? item),
       labelOf: (item) => item.displayName,
-      emptyLabel: '项目暂无成员',
+      emptyLabel: '暂无可授权的其他成员',
     );
     if (member == null) return;
     setState(() => _granteeUserId = member.userId);
   }
 
   Future<void> _pickValidTo() async {
+    final today = DateUtils.dateOnly(DateTime.now());
     final picked = await showAppDatePicker(
       context: context,
-      initialDate: _validTo ?? DateTime.now(),
-      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      initialDate: _validTo != null && !_validTo!.isBefore(today) ? _validTo! : today,
+      firstDate: today,
       lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
     );
     if (picked == null) return;
@@ -170,6 +171,14 @@ class _AxisDelegationsScreenState extends State<AxisDelegationsScreen> {
         .toList();
     if (_granteeUserId == null) {
       setState(() => _formError = '请选择被授权人');
+      return;
+    }
+    if (_granteeUserId == _currentUserId) {
+      setState(() => _formError = '请选择其他项目成员');
+      return;
+    }
+    if (_validTo?.isBefore(DateUtils.dateOnly(DateTime.now())) == true) {
+      setState(() => _formError = '有效期不能早于今天');
       return;
     }
     if (selectedActions.isEmpty) {

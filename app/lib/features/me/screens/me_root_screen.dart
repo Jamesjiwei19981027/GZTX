@@ -409,50 +409,54 @@ class _MeRootScreenState extends State<MeRootScreen> {
 
     return AppListSection(
       header: '企业集成与管理',
-      footer: '您拥有企业超级管理员权限，可配置企业级基础设施',
       children: [
-        AppListTile(
-          title: '通知渠道配置',
-          subtitle: '企业 SMTP 邮件服务器',
-          leading: const AppIcon('mail', size: 18),
-          onTap: () => _open('/me/admin/notify-channels'),
-        ),
-        AppListTile(
-          title: 'AI 模型配置',
-          subtitle: '企业大模型接入与连通性测试',
-          leading: const AppIcon('cpu', size: 18),
-          onTap: () => _open('/me/admin/llm'),
-        ),
-        AppListTile(
-          title: '模型密钥配置',
-          subtitle: '多厂商密钥安全更新',
-          leading: const AppIcon('key', size: 18),
-          onTap: () => _open('/me/admin/model-keys'),
-        ),
-        AppListTile(
-          title: '组织与登录集成',
-          subtitle: '组织同步、办公协同集成与登录方式',
-          leading: const AppIcon('globe', size: 18),
-          onTap: () => _open('/me/admin/org-sso'),
-        ),
-        AppListTile(
-          title: '推送设置',
-          subtitle: '极光推送与本机状态',
-          leading: const AppIcon('smartphone', size: 18),
-          onTap: () => _open('/me/admin/push-certs'),
-        ),
-        AppListTile(
-          title: '语音识别配置',
-          subtitle: '企业 ASR 引擎与转写参数',
-          leading: const AppIcon('mic', size: 18),
-          onTap: () => _open('/me/admin/asr'),
-        ),
-        AppListTile(
-          title: '单点登录配置',
-          subtitle: 'OIDC / SAML 登录方式',
-          leading: const AppIcon('server', size: 18),
-          onTap: () => _open('/me/admin/sso'),
-        ),
+        Material(type: MaterialType.transparency, child: ExpansionTile(
+            title: const Text('企业服务配置'),
+            subtitle: const Text('通知、智能助手与组织登录'),
+            children: [
+              AppListTile(
+                title: '通知渠道配置',
+                subtitle: '企业 SMTP 邮件服务器',
+                leading: const AppIcon('mail', size: 18),
+                onTap: () => _open('/me/admin/notify-channels'),
+              ),
+              AppListTile(
+                title: 'AI 模型配置',
+                subtitle: '企业大模型接入与连通性测试',
+                leading: const AppIcon('cpu', size: 18),
+                onTap: () => _open('/me/admin/llm'),
+              ),
+              AppListTile(
+                title: '模型密钥配置',
+                subtitle: '多厂商密钥安全更新',
+                leading: const AppIcon('key', size: 18),
+                onTap: () => _open('/me/admin/model-keys'),
+              ),
+              AppListTile(
+                title: '组织与登录集成',
+                subtitle: '组织同步、办公协同集成与登录方式',
+                leading: const AppIcon('globe', size: 18),
+                onTap: () => _open('/me/admin/org-sso'),
+              ),
+              AppListTile(
+                title: '推送设置',
+                subtitle: '极光推送与本机状态',
+                leading: const AppIcon('smartphone', size: 18),
+                onTap: () => _open('/me/admin/push-certs'),
+              ),
+              AppListTile(
+                title: '语音识别配置',
+                subtitle: '企业 ASR 引擎与转写参数',
+                leading: const AppIcon('mic', size: 18),
+                onTap: () => _open('/me/admin/asr'),
+              ),
+              AppListTile(
+                title: '单点登录配置',
+                subtitle: 'OIDC / SAML 登录方式',
+                leading: const AppIcon('server', size: 18),
+                onTap: () => _open('/me/admin/sso'),
+              ),
+            ])),
       ],
     );
   }
@@ -467,6 +471,10 @@ class _MeRootScreenState extends State<MeRootScreen> {
           leading: const AppIcon('card', size: 18),
           onTap: () => _open('/me/billing-help'),
         ),
+        AppListTile(
+            title: '导出我的数据',
+            leading: const AppIcon('folder', size: 18),
+            onTap: () => _open('/me/export')),
         AppListTile(
           title: '通知发送记录',
           subtitle: '最近 50 条送达状态与失败原因',

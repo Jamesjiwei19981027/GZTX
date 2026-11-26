@@ -5,6 +5,8 @@
 /// 待办统计卡、任务趋势、日程日历与项目进度简介。
 library;
 
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -42,6 +44,8 @@ class _WorkRootScreenState extends State<WorkRootScreen> {
 
   List<WorkTask> _tasks = const [];
   bool _loading = true;
+  Timer? _reminderTimer;
+  final _updatingIds = <int>{};
   Object? _error;
 
   List<ProjectProgressSummary> _progress = const [];
@@ -76,6 +80,7 @@ class _WorkRootScreenState extends State<WorkRootScreen> {
   @override
   void dispose() {
     _auth?.removeListener(_onAuthChanged);
+    _reminderTimer?.cancel();
     super.dispose();
   }
 
@@ -147,6 +152,7 @@ class _WorkRootScreenState extends State<WorkRootScreen> {
         _loading = false;
         _reloadToken++;
       });
+      _scheduleReminderRefresh();
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -154,6 +160,34 @@ class _WorkRootScreenState extends State<WorkRootScreen> {
         _loading = false;
       });
     }
+  }
+
+  Iterable<DateTime> _reminderTimes(WorkTask task) sync* {
+    if (task.isDone) return;
+    for (final reminder in task.reminders) {
+      if (reminder['is_sent'] == true || reminder['dismissed'] == true) {
+        continue;
+      }
+      final at = DateTime.tryParse(reminder['remind_at']?.toString() ?? '');
+      if (at != null) yield at;
+    }
+  }
+
+  void _scheduleReminderRefresh() {
+    _reminderTimer?.cancel();
+    final now = clock.now();
+    final changes = _tasks
+        .expand(_reminderTimes)
+        .expand((at) => [at, at.add(const Duration(hours: 1))])
+        .where((at) => at.isAfter(now))
+        .toList()
+      ..sort();
+    if (changes.isEmpty) return;
+    _reminderTimer = Timer(changes.first.difference(now), () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleReminderRefresh();
+    });
   }
 
   List<Project> get _progressTargets {
@@ -228,19 +262,36 @@ class _WorkRootScreenState extends State<WorkRootScreen> {
       );
       return;
     }
+    if (!_updatingIds.add(task.id)) return;
+    WorkTask? nextInstance;
     try {
       if (task.isDone) {
         await _api.uncompleteTask(task.id);
       } else {
-        await _api.completeTask(task.id);
+        nextInstance = await _api.completeTask(task.id);
       }
       if (!mounted) return;
-      await _loadTasks();
+      setState(() {
+        _tasks = [
+          if (nextInstance != null &&
+              !_tasks.any((item) => item.id == nextInstance!.id))
+            nextInstance,
+          for (final item in _tasks)
+            item.id == task.id
+                ? item.copyWith(
+                    status: task.isDone ? 0 : 2, clearCompletedAt: task.isDone)
+                : item
+        ];
+        _reloadToken++;
+      });
+      _scheduleReminderRefresh();
     } catch (error) {
       if (!mounted) return;
       final message =
           error is AuthException ? '登录已过期，请重新登录' : describeError(error).message;
       showAppToast(context, message, type: ToastType.error);
+    } finally {
+      _updatingIds.remove(task.id);
     }
   }
 
@@ -334,9 +385,37 @@ class _WorkRootScreenState extends State<WorkRootScreen> {
             _Header(
               user: user,
               project: project,
+              onNewTask: () => _navigate('/work/task-edit'),
               onSwitchProject: () =>
                   _navigateTo(const AppDestination('project-switch')),
             ),
+            Wrap(spacing: 8, children: [
+              TextButton.icon(
+                  onPressed: () => _navigate('/work/tasks'),
+                  icon: const Icon(Icons.checklist),
+                  label: const Text('我的任务')),
+              TextButton.icon(
+                  onPressed: () => _navigate('/work/kanban'),
+                  icon: const Icon(Icons.view_kanban_outlined),
+                  label: const Text('工作看板')),
+              TextButton.icon(
+                  onPressed: () => _navigate(project == null
+                      ? '/work/progress-record'
+                      : '/work/progress-record?projectId=${project.id}'),
+                  icon: const Icon(Icons.edit_note),
+                  label: const Text('记录进展')),
+            ]),
+            for (final task
+                in scopedTasks.where((task) => _reminderTimes(task).any((at) {
+                      final elapsed = clock.now().difference(at);
+                      return !elapsed.isNegative &&
+                          elapsed < const Duration(hours: 1);
+                    })))
+              ListTile(
+                  leading: const Icon(Icons.notifications_active_outlined),
+                  title: Text('待办提醒：${task.title}'),
+                  subtitle: Text('截止时间 ${task.dueText}'),
+                  onTap: () => _navigate('/work/task/${task.id}')),
             const SizedBox(height: AppSpacing.md),
             WorkStateContainer(
               isLoading: _loading && _tasks.isEmpty,
@@ -441,11 +520,13 @@ class _Header extends StatelessWidget {
     required this.user,
     required this.project,
     required this.onSwitchProject,
+    required this.onNewTask,
   });
 
   final User? user;
   final Project? project;
   final VoidCallback onSwitchProject;
+  final VoidCallback onNewTask;
 
   @override
   Widget build(BuildContext context) {
@@ -500,7 +581,7 @@ class _Header extends StatelessWidget {
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
-                          project?.name ?? '未选择项目',
+                          project?.name ?? '全部项目',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -520,6 +601,10 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
+        TextButton.icon(
+            onPressed: onNewTask,
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('新建待办')),
       ],
     );
   }

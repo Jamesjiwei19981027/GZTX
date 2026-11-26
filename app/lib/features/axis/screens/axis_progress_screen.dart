@@ -41,6 +41,10 @@ class _AxisProgressScreenState extends State<AxisProgressScreen> {
   int _epoch = 0;
   int? _nodeProjectId;
   bool _openingEvidence = false;
+  bool _canUpdate = false;
+  bool _saving = false;
+  String _nodeType = '';
+  String _template = '';
 
   @override
   void didChangeDependencies() {
@@ -53,7 +57,10 @@ class _AxisProgressScreenState extends State<AxisProgressScreen> {
   @override
   void didUpdateWidget(covariant AxisProgressScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.nodeId == widget.nodeId) return;
+    if (oldWidget.nodeId == widget.nodeId &&
+        oldWidget.projectId == widget.projectId) {
+      return;
+    }
     // 同一路由换节点 ID 时 State 会被复用：作废旧请求，按新 ID 重新加载。
     _epoch++;
     setState(() {
@@ -81,10 +88,31 @@ class _AxisProgressScreenState extends State<AxisProgressScreen> {
       final api = _api!;
       final node = await api.fetchNode(widget.nodeId);
       final progress = await api.fetchProgress(widget.nodeId);
+      final type = node['node_type_key']?.toString() ?? '';
+      var projectId = widget.projectId ?? (node['project_id'] as num?)?.toInt();
+      var canUpdate = false;
+      try {
+        projectId ??= await api.findProjectIdForNode(widget.nodeId);
+        if (projectId != null && type != 'person') {
+          final permissions = await api.fetchPermissions(projectId);
+          canUpdate = permissions.nodePermissions['${widget.nodeId}']
+                  ?['can_submit_evidence'] ??
+              (permissions.isPm ||
+                  permissions.isSuperAdmin ||
+                  permissions.canSubmitEvidence &&
+                      permissions.ownedNodeIds.contains(widget.nodeId));
+        }
+      } catch (_) {
+        // 缺少权限快照仍可阅读已经取得的进度记录。
+      }
       if (!mounted || epoch != _epoch) return;
       setState(() {
         _title = (node['title'] ?? '').toString();
-        _nodeProjectId = (node['project_id'] as num?)?.toInt();
+        _nodeProjectId = projectId;
+        _nodeType = type;
+        final details = node['progress_json'];
+        _template = (node['behavior_template'] ?? (details is Map ? details['template'] : null) ?? type).toString();
+        _canUpdate = canUpdate;
         _snapshot = progress;
         _loading = false;
       });
@@ -111,14 +139,123 @@ class _AxisProgressScreenState extends State<AxisProgressScreen> {
         throw StateError('无法确定节点所属项目，请从人轴责任详情重新打开');
       }
       await context.pushNamed('axis-evidence-submit', queryParameters: {
-        'nodeId': '$nodeId',
+        if (_nodeType != 'person') 'nodeId': '$nodeId',
         'projectId': '$projectId',
       });
+      if (mounted && epoch == _epoch) await _load();
     } catch (error) {
       if (!mounted || epoch != _epoch) return;
       showAppToast(context, axisErrorMessage(error), type: ToastType.error);
     } finally {
       if (mounted) setState(() => _openingEvidence = false);
+    }
+  }
+
+  Future<void> _updateProgress() async {
+    if (!_canUpdate || _saving || _snapshot == null) return;
+    final nodeId = widget.nodeId;
+    final epoch = _epoch;
+    final milestone = _template == 'milestone';
+    final statuses = milestone
+        ? const {'not_reached': '未达成', 'at_risk': '有风险', 'reached': '已达成'}
+        : const {
+            'not_started': '未开始',
+            'in_progress': '进行中',
+            'blocked': '受阻',
+            'done': '已完成'
+          };
+    var status = statuses.containsKey(_snapshot!.status)
+        ? _snapshot!.status
+        : statuses.keys.first;
+    var percent = _snapshot!.percent.clamp(0, 100);
+    var summary = '';
+    final result = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, refresh) => AlertDialog(
+                  title: const Text('更新节点进度'),
+                  content: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    DropdownButton<String>(
+                        isExpanded: true,
+                        value: status,
+                        items: [
+                          for (final item in statuses.entries)
+                            DropdownMenuItem(
+                                value: item.key, child: Text(item.value)),
+                        ],
+                        onChanged: (value) => refresh(() {
+                              status = value!;
+                              if (status == 'not_started') percent = 0;
+                              if (status == 'done') percent = 100;
+                              if ((status == 'in_progress' ||
+                                      status == 'blocked') &&
+                                  percent == 100) {
+                                percent = 99;
+                              }
+                            })),
+                    if (!milestone) ...[
+                      Text('完成 $percent%'),
+                      Slider(
+                          value: percent.toDouble(),
+                          min: 0,
+                          max: 100,
+                          divisions: 100,
+                          label: '$percent%',
+                          onChanged: (value) => refresh(() {
+                                percent = value.round();
+                                if (percent == 100) {
+                                  status = 'done';
+                                } else if (status == 'done' ||
+                                    status == 'not_started') {
+                                  status = percent == 0
+                                      ? 'not_started'
+                                      : 'in_progress';
+                                }
+                              })),
+                    ],
+                    TextField(
+                        maxLines: 2,
+                        decoration:
+                            const InputDecoration(labelText: '进展说明（选填）'),
+                        onChanged: (value) => summary = value.trim()),
+                    const Text('提交后按项目的审核规则更新进度。'),
+                  ])),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('取消')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('提交进展')),
+                  ],
+                )));
+    if (result != true || !mounted || epoch != _epoch) return;
+    setState(() => _saving = true);
+    try {
+      final submitted = await _api!.submitProgress(nodeId,
+          status: status,
+          percent: milestone ? null : percent,
+          summary: summary.isNotEmpty
+              ? summary
+              : '${statuses[status]}${milestone ? '' : '，完成 $percent%'}');
+      if (!mounted || epoch != _epoch) return;
+      showAppToast(
+          context,
+          switch (submitted) {
+            'adopted' => '进展已采纳',
+            'rejected' => '进展未通过审核，请补充说明或材料',
+            _ => '进展已提交，等待审核',
+          },
+          type:
+              submitted == 'rejected' ? ToastType.warning : ToastType.success);
+      await _load();
+    } catch (error) {
+      if (mounted && epoch == _epoch) {
+        showAppToast(context, axisErrorMessage(error), type: ToastType.error);
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -187,6 +324,13 @@ class _AxisProgressScreenState extends State<AxisProgressScreen> {
                           ],
                         ),
                       ),
+                      if (_canUpdate &&
+                          (_template == 'work_item' ||
+                              _template == 'milestone'))
+                        AppButton(
+                            label: '更新节点进度',
+                            isFullWidth: true,
+                            onPressed: _saving ? null : _updateProgress),
                       const AxisSectionTitle('进度记录'),
                       AxisCard(
                         child: (snapshot?.records.isEmpty ?? true)
@@ -216,7 +360,7 @@ class _AxisProgressScreenState extends State<AxisProgressScreen> {
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       const AxisInfoBanner(
-                        text: '汇报中的完成描述需要与进度和材料对照；材料提交由「材料」模块负责',
+                        text: '可补充验收材料，采纳后会同步到进度记录。',
                       ),
                       const SizedBox(height: AppSpacing.md),
                       AppButton(

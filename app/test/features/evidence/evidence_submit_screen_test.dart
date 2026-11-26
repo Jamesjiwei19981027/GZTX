@@ -40,7 +40,9 @@ void main() {
     int maxPollAttempts = 5,
   }) {
     return EvidenceSubmitScreen(
-      api: api ?? buildEvidenceApi(helper ?? MockApiClientHelper(), transport: transport),
+      api: api ??
+          buildEvidenceApi(helper ?? MockApiClientHelper(),
+              transport: transport),
       userId: 11,
       userName: '林悦',
       companyId: 1,
@@ -60,7 +62,7 @@ void main() {
     return helper;
   }
 
-  testWidgets('无文件仅文字也能提交，提交后显示材料编号并轮询到处理完成', (tester) async {
+  testWidgets('无文件仅文字也能提交，提交后显示提交记录并轮询到处理完成', (tester) async {
     final helper = baseHelper();
     helper.whenPost('/nodes/7/evidence', {
       'package_id': 91,
@@ -92,13 +94,15 @@ void main() {
     await advance(tester, const Duration(milliseconds: 10));
 
     final post = helper.history.lastWhere(
-      (record) => record.method == 'POST' && record.url.path.endsWith('/nodes/7/evidence'),
+      (record) =>
+          record.method == 'POST' &&
+          record.url.path.endsWith('/nodes/7/evidence'),
     );
     expect(post.body['summary_text'], '完成交互原型评审，附评审纪要与验收清单。');
     expect(post.body['file_ids'], isEmpty);
     expect(post.body['evidence_kind'], 'document');
 
-    expect(find.textContaining('材料编号 #91'), findsOneWidget);
+    expect(find.byKey(const ValueKey('submitted-evidence-91')), findsOneWidget);
     expect(find.textContaining('材料处理完成'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 3));
@@ -120,7 +124,8 @@ void main() {
 
     int submitPosts() => helper.history
         .where((record) =>
-            record.method == 'POST' && record.url.path.endsWith('/nodes/7/evidence'))
+            record.method == 'POST' &&
+            record.url.path.endsWith('/nodes/7/evidence'))
         .length;
 
     await pumpEvidenceScreen(tester, buildScreen(helper: helper));
@@ -132,7 +137,7 @@ void main() {
     await settle(tester);
     await advance(tester, const Duration(milliseconds: 10));
 
-    expect(find.textContaining('材料编号 #91'), findsOneWidget);
+    expect(find.byKey(const ValueKey('submitted-evidence-91')), findsOneWidget);
     expect(submitPosts(), 1);
 
     // 成功后提交按钮消失，再改文字也不会重新出现
@@ -145,7 +150,7 @@ void main() {
     // 只有走“继续提交新材料”清空表单后才允许再次提交
     await tester.tap(find.text('继续提交新材料'));
     await settle(tester);
-    expect(find.textContaining('材料编号 #91'), findsNothing);
+    expect(find.byKey(const ValueKey('submitted-evidence-91')), findsNothing);
     final button = tester.widget<AppButton>(
       find.widgetWithText(AppButton, '提交材料'),
     );
@@ -283,7 +288,8 @@ void main() {
     expect(find.textContaining('已保存本地草稿'), findsOneWidget);
 
     final prefs = await SharedPreferences.getInstance();
-    final key = EvidenceDraftStore.buildKey(userId: 11, projectId: 3, nodeId: 7);
+    final key =
+        EvidenceDraftStore.buildKey(userId: 11, projectId: 3, nodeId: 7);
     expect(prefs.getString(key), isNotNull);
 
     // 先卸载页面，再重新挂载，模拟用户恢复网络后再次进入
@@ -331,8 +337,8 @@ void main() {
     expect(find.text('重试上传'), findsOneWidget);
 
     // 重试：换成成功的桩
-    transport.onSend = (payload, call) async =>
-        MultipartResult(statusCode: 200, bodyBytes: envelopeOk({'file_id': 702}));
+    transport.onSend = (payload, call) async => MultipartResult(
+        statusCode: 200, bodyBytes: envelopeOk({'file_id': 702}));
     await tester.tap(find.text('重试上传'));
     await settle(tester);
 
@@ -375,7 +381,8 @@ void main() {
 
     await pumpEvidenceScreen(
       tester,
-      buildScreen(helper: helper, pollInterval: const Duration(milliseconds: 100)),
+      buildScreen(
+          helper: helper, pollInterval: const Duration(milliseconds: 100)),
     );
     await settle(tester);
 
@@ -396,7 +403,8 @@ void main() {
 
     expect(find.textContaining('材料处理完成'), findsOneWidget);
     final jobCalls = helper.history
-        .where((record) => record.method == 'GET' && record.url.path.endsWith('/jobs/55'))
+        .where((record) =>
+            record.method == 'GET' && record.url.path.endsWith('/jobs/55'))
         .length;
     expect(jobCalls, greaterThanOrEqualTo(2));
 
@@ -500,18 +508,18 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('提交材料'));
     await settle(tester);
-    expect(find.textContaining('材料编号 #91'), findsOneWidget);
+    expect(find.byKey(const ValueKey('submitted-evidence-91')), findsOneWidget);
 
     // 第一轮轮询尚未返回，此时开始新材料
     await tester.tap(find.text('继续提交新材料'));
     await settle(tester);
-    expect(find.textContaining('材料编号 #91'), findsNothing);
+    expect(find.byKey(const ValueKey('submitted-evidence-91')), findsNothing);
 
     await tester.enterText(find.byType(TextFormField), '第二份材料');
     await settle(tester);
     await tester.tap(find.text('提交材料'));
     await settle(tester);
-    expect(find.textContaining('材料编号 #92'), findsOneWidget);
+    expect(find.byKey(const ValueKey('submitted-evidence-92')), findsOneWidget);
     expect(find.textContaining('材料处理完成'), findsOneWidget);
 
     // 上一轮轮询这才返回失败结果，不得覆盖新材料包的已成功状态
@@ -524,7 +532,7 @@ void main() {
     );
     await settle(tester);
 
-    expect(find.textContaining('材料编号 #92'), findsOneWidget);
+    expect(find.byKey(const ValueKey('submitted-evidence-92')), findsOneWidget);
     expect(find.textContaining('材料处理完成'), findsOneWidget);
     expect(find.textContaining('上一轮抽取失败'), findsNothing);
 
@@ -587,7 +595,7 @@ void main() {
 
     expect(find.textContaining('上一轮任务查询失败'), findsNothing);
     expect(find.textContaining('后台处理状态查询失败'), findsNothing);
-    expect(find.textContaining('材料编号 #92'), findsOneWidget);
+    expect(find.byKey(const ValueKey('submitted-evidence-92')), findsOneWidget);
     expect(find.textContaining('材料处理完成'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 3));
@@ -628,7 +636,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('提交材料'));
     await settle(tester);
-    expect(find.textContaining('材料编号 #91'), findsOneWidget);
+    expect(find.byKey(const ValueKey('submitted-evidence-91')), findsOneWidget);
 
     // 提交成功后开始上传附件，上传响应尚未返回
     await tester.tap(find.text('选择文件'));
@@ -640,7 +648,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('继续提交新材料'));
     await settle(tester);
-    expect(find.textContaining('材料编号 #91'), findsNothing);
+    expect(find.byKey(const ValueKey('submitted-evidence-91')), findsNothing);
     expect(find.text('正在上传文件…'), findsNothing);
 
     // 迟到的上传成功响应不得把旧文件加回新表单
@@ -655,7 +663,8 @@ void main() {
     await settle(tester);
     final post = helper.history.lastWhere(
       (record) =>
-          record.method == 'POST' && record.url.path.endsWith('/nodes/7/evidence'),
+          record.method == 'POST' &&
+          record.url.path.endsWith('/nodes/7/evidence'),
     );
     expect(post.body['summary_text'], '第二份材料');
     expect(post.body['file_ids'], isEmpty);
@@ -683,7 +692,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('提交材料'));
     await settle(tester);
-    expect(find.textContaining('材料编号 #91'), findsOneWidget);
+    expect(find.byKey(const ValueKey('submitted-evidence-91')), findsOneWidget);
 
     AppButton resetButton() => tester.widget<AppButton>(
           find.widgetWithText(AppButton, '继续提交新材料'),

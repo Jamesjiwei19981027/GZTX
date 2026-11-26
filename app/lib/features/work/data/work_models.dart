@@ -24,7 +24,8 @@ class TaskTime {
   /// 与网页 `utils/datetime.ts::toApiDueDate` 同口径：没有时刻按当天 00:00。
   static String? toApiDueDate(String? date, [String? time]) {
     if (date == null) return null;
-    final match = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(date.trim());
+    final match =
+        RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(date.trim());
     if (match == null) return null;
     final clock = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch((time ?? '').trim());
     final local = DateTime(
@@ -124,11 +125,9 @@ class TaskAssignee {
 
   factory TaskAssignee.fromJson(Map<String, dynamic> json) => TaskAssignee(
         userId: (json['user_id'] as num?)?.toInt() ?? 0,
-        displayName: (json['display_name'] ??
-                json['nickname'] ??
-                json['username'] ??
-                '')
-            .toString(),
+        displayName:
+            (json['display_name'] ?? json['nickname'] ?? json['username'] ?? '')
+                .toString(),
         roleKey: json['role_key']?.toString(),
         username: json['username']?.toString(),
       );
@@ -175,6 +174,7 @@ class WorkTask {
     this.dueDate,
     this.dueTime,
     this.rawDueDate,
+    this.reminders = const [],
     this.categoryId,
     this.categoryName,
     this.tags = const [],
@@ -185,6 +185,7 @@ class WorkTask {
     this.assignees = const [],
     this.origin = 'personal',
     this.projectId,
+    this.projectName,
     this.projectNodeId,
     this.linkedReadonly = true,
     this.createdAt,
@@ -212,6 +213,7 @@ class WorkTask {
 
   /// 原始 UTC ISO 串，回填表单与判断是否变更时使用。
   final String? rawDueDate;
+  final List<Map<String, dynamic>> reminders;
 
   final int? categoryId;
   final String? categoryName;
@@ -223,6 +225,7 @@ class WorkTask {
   final List<TaskAssignee> assignees;
   final String origin;
   final int? projectId;
+  final String? projectName;
   final int? projectNodeId;
 
   /// 人轴责任链投影任务：只读，不可在待办里直接勾选或编辑。
@@ -247,6 +250,20 @@ class WorkTask {
 
   /// 人轴投影的只读任务（网页 `task.linkedNodeId` 判断的等价物）。
   bool get isAxisLocked => linkedReadonly && origin == 'project_link';
+
+  String? get nodeRoute => projectNodeId == null || projectId == null
+      ? null
+      : '/axis/node/$projectNodeId?projectId=$projectId';
+
+  static const recurrenceLabels = {
+    'daily': '每天重复',
+    'weekdays': '每个工作日',
+    'weekly': '每周重复',
+    'monthly': '每月重复',
+    'yearly': '每年重复',
+  };
+
+  String get recurrenceLabel => recurrenceLabels[recurrenceRule] ?? '自定义周期';
 
   String get statusLabel => switch (status) {
         1 => '进行中',
@@ -285,6 +302,8 @@ class WorkTask {
     int? status,
     DateTime? completedAt,
     bool clearCompletedAt = false,
+    String? rescheduledDay,
+    List<ChecklistItem>? checklist,
   }) =>
       WorkTask(
         id: id,
@@ -292,23 +311,28 @@ class WorkTask {
         description: description,
         priority: priority,
         status: status ?? this.status,
-        dueDate: dueDate,
+        dueDate: rescheduledDay ?? dueDate,
         dueTime: dueTime,
-        rawDueDate: rawDueDate,
+        rawDueDate: rescheduledDay == null
+            ? rawDueDate
+            : TaskTime.toApiDueDate(rescheduledDay, dueTime),
+        reminders: reminders,
         categoryId: categoryId,
         categoryName: categoryName,
         tags: tags,
         isRecurring: isRecurring,
         recurrenceRule: recurrenceRule,
         rawRecurrenceRule: rawRecurrenceRule,
-        checklist: checklist,
+        checklist: checklist ?? this.checklist,
         assignees: assignees,
         origin: origin,
         projectId: projectId,
+        projectName: projectName,
         projectNodeId: projectNodeId,
         linkedReadonly: linkedReadonly,
         createdAt: createdAt,
-        completedAt: clearCompletedAt ? null : (completedAt ?? this.completedAt),
+        completedAt:
+            clearCompletedAt ? null : (completedAt ?? this.completedAt),
         deletedAt: deletedAt,
         sourceChannel: sourceChannel,
         sourceTitle: sourceTitle,
@@ -336,6 +360,10 @@ class WorkTask {
       dueDate: due.date.isEmpty ? null : due.date,
       dueTime: due.time,
       rawDueDate: json['due_date']?.toString(),
+      reminders: (json['reminders'] as List? ?? const [])
+          .whereType<Map>()
+          .map((r) => Map<String, dynamic>.from(r))
+          .toList(),
       categoryId: category is Map
           ? (category['id'] as num?)?.toInt()
           : (json['category_id'] as num?)?.toInt(),
@@ -363,6 +391,7 @@ class WorkTask {
           : const [],
       origin: (json['origin'] ?? 'personal').toString(),
       projectId: (json['project_id'] as num?)?.toInt(),
+      projectName: json['project_name']?.toString(),
       projectNodeId: (json['project_node_id'] as num?)?.toInt(),
       linkedReadonly: json['linked_readonly'] != false,
       createdAt: parseApiDateTime(json['created_at']?.toString()),
@@ -466,8 +495,7 @@ class TaskTrend {
   final String period;
   final List<TrendPoint> series;
 
-  int get totalCreated =>
-      series.fold(0, (sum, point) => sum + point.created);
+  int get totalCreated => series.fold(0, (sum, point) => sum + point.created);
 
   int get totalCompleted =>
       series.fold(0, (sum, point) => sum + point.completed);
@@ -563,11 +591,9 @@ class ProjectMember {
 
   factory ProjectMember.fromJson(Map<String, dynamic> json) => ProjectMember(
         userId: (json['user_id'] as num?)?.toInt() ?? 0,
-        displayName: (json['display_name'] ??
-                json['nickname'] ??
-                json['username'] ??
-                '')
-            .toString(),
+        displayName:
+            (json['display_name'] ?? json['nickname'] ?? json['username'] ?? '')
+                .toString(),
         role: json['role']?.toString(),
         nickname: json['nickname']?.toString(),
       );
@@ -651,7 +677,8 @@ class ProjectProgressSummary {
       total: total,
       completed: total - pending.length,
       overdue: overdue,
-      next: withDeadline.isEmpty ? null : withDeadline.first['title']?.toString(),
+      next:
+          withDeadline.isEmpty ? null : withDeadline.first['title']?.toString(),
     );
   }
 }

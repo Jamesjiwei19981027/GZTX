@@ -38,8 +38,7 @@ void main() {
       );
     });
 
-    final uploader =
-        ApiMessageFileUploader(api: api(), httpClient: client);
+    final uploader = ApiMessageFileUploader(api: api(), httpClient: client);
     final id = await uploader.upload(
       scopeType: 'channel',
       scopeId: 5,
@@ -72,8 +71,7 @@ void main() {
       );
     });
 
-    final uploader =
-        ApiMessageFileUploader(api: api(), httpClient: client);
+    final uploader = ApiMessageFileUploader(api: api(), httpClient: client);
     expect(
       await uploader.upload(
         scopeType: 'conversation',
@@ -93,8 +91,7 @@ void main() {
         headers: {'content-type': 'application/json; charset=utf-8'},
       );
     });
-    final uploader =
-        ApiMessageFileUploader(api: api(), httpClient: client);
+    final uploader = ApiMessageFileUploader(api: api(), httpClient: client);
 
     await expectLater(
       uploader.upload(scopeType: 'channel', scopeId: 5, file: file()),
@@ -116,8 +113,7 @@ void main() {
         headers: {'content-type': 'application/json; charset=utf-8'},
       );
     });
-    final uploader =
-        ApiMessageFileUploader(api: api(), httpClient: client);
+    final uploader = ApiMessageFileUploader(api: api(), httpClient: client);
 
     await expectLater(
       uploader.upload(scopeType: 'channel', scopeId: 5, file: file()),
@@ -263,7 +259,7 @@ void main() {
         isA<MessageFilePickerException>().having(
           (e) => e.message,
           'message',
-          contains('当前安装包尚未集成系统文件选择组件'),
+          contains('文件选择器暂不可用'),
         ),
       ),
     );

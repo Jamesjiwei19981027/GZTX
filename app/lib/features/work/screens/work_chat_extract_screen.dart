@@ -36,6 +36,12 @@ class _WorkChatExtractScreenState extends State<WorkChatExtractScreen> {
   late final TextEditingController _controller =
       TextEditingController(text: widget.initialText ?? '');
   TaskExtractDraft? _draft;
+  final _draftTitle = TextEditingController();
+  final _draftDescription = TextEditingController();
+  int _priority = 1;
+  int _status = 0;
+  String? _dueIso;
+
   bool _extracting = false;
   bool _creating = false;
   String? _error;
@@ -69,6 +75,8 @@ class _WorkChatExtractScreenState extends State<WorkChatExtractScreen> {
   void dispose() {
     _controller.removeListener(_onTextChanged);
     _controller.dispose();
+    _draftTitle.dispose();
+    _draftDescription.dispose();
     super.dispose();
   }
 
@@ -89,6 +97,11 @@ class _WorkChatExtractScreenState extends State<WorkChatExtractScreen> {
       if (!mounted) return;
       setState(() {
         _draft = draft;
+        _draftTitle.text = draft.title;
+        _draftDescription.text = draft.description ?? '';
+        _priority = draft.priority.clamp(0, 2);
+        _status = draft.status.clamp(0, 2);
+        _dueIso = draft.dueDateIso;
         _extracting = false;
       });
     } catch (error) {
@@ -101,20 +114,37 @@ class _WorkChatExtractScreenState extends State<WorkChatExtractScreen> {
     }
   }
 
+  Future<void> _editDate() async {
+    final initial =
+        DateTime.tryParse(_dueIso ?? '')?.toLocal() ?? DateTime.now();
+    final date = await showAppDateTimePicker(
+        context: context,
+        initialDateTime: initial,
+        firstDate: DateTime(initial.year - 5),
+        lastDate: DateTime(initial.year + 10));
+    if (mounted && date != null) {
+      setState(() => _dueIso = date.toUtc().toIso8601String());
+    }
+  }
+
   Future<void> _create() async {
     final draft = _draft;
-    if (draft == null) return;
+    if (draft == null || _creating) return;
+    if (_draftTitle.text.trim().isEmpty) {
+      setState(() => _error = '请输入任务标题');
+      return;
+    }
     setState(() {
       _creating = true;
       _error = null;
     });
     try {
       await _api.createTask({
-        'title': draft.title,
-        if (draft.description != null) 'description': draft.description,
-        'priority': draft.priority,
-        'status': draft.status,
-        'due_date': draft.dueDateIso,
+        'title': _draftTitle.text.trim(),
+        'description': _draftDescription.text.trim(),
+        'priority': _priority,
+        'status': _status,
+        'due_date': _dueIso,
         'project_id': _scope.projectId,
         'origin': _scope.origin,
         'linked_readonly': false,
@@ -194,49 +224,61 @@ class _WorkChatExtractScreenState extends State<WorkChatExtractScreen> {
           if (_draft != null) ...[
             const SizedBox(height: AppSpacing.lg),
             WorkSection(
-              title: '已生成任务草稿（需确认后入库）',
+              title: '已生成任务草稿',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    _draft!.title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      height: 1.35,
-                    ),
+                  AppTextField(label: '任务标题', controller: _draftTitle),
+                  AppTextField(
+                      label: '任务描述',
+                      controller: _draftDescription,
+                      minLines: 2,
+                      maxLines: 5),
+                  DropdownButton<int>(
+                    value: _priority,
+                    isExpanded: true,
+                    onChanged: _creating
+                        ? null
+                        : (v) => setState(() => _priority = v!),
+                    items: [
+                      for (final entry
+                          in const {0: '低优先级', 1: '中优先级', 2: '高优先级'}.entries)
+                        DropdownMenuItem(
+                            value: entry.key, child: Text(entry.value))
+                    ],
                   ),
-                  if (_draft!.description != null &&
-                      _draft!.description!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      _draft!.description!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.5,
-                        color: isDark
-                            ? AppColors.darkTextSecondary
-                            : AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                  if (_draft!.dueLocalDate.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '截止日期：${_draft!.dueLocalDate}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.warning,
-                      ),
-                    ),
-                  ],
+                  DropdownButton<int>(
+                    value: _status,
+                    isExpanded: true,
+                    onChanged:
+                        _creating ? null : (v) => setState(() => _status = v!),
+                    items: [
+                      for (final entry
+                          in const {0: '待办', 1: '进行中', 2: '已完成'}.entries)
+                        DropdownMenuItem(
+                            value: entry.key, child: Text(entry.value))
+                    ],
+                  ),
+                  Wrap(children: [
+                    TextButton(
+                        onPressed: _creating ? null : _editDate,
+                        child: Text(_dueIso == null
+                            ? '设置截止时间'
+                            : '截止时间 ${TaskTime.fromApiDueDate(_dueIso).date} ${TaskTime.fromApiDueDate(_dueIso).time ?? ''}')),
+                    if (_dueIso != null)
+                      TextButton(
+                          onPressed: _creating
+                              ? null
+                              : () => setState(() => _dueIso = null),
+                          child: const Text('清除')),
+                  ]),
                   const SizedBox(height: AppSpacing.md),
                   Wrap(
                     spacing: AppSpacing.sm,
                     runSpacing: AppSpacing.sm,
                     children: [
                       AppButton(
-                        label: _creating ? '入库中…' : '确认创建任务',
+                        label: _creating ? '正在创建…' : '确认创建任务',
                         isLoading: _creating,
                         onPressed: _creating ? null : _create,
                       ),

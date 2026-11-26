@@ -187,10 +187,6 @@ class _WikiDraftScreenState extends State<WikiDraftScreen> {
               ),
               const SizedBox(height: AppSpacing.md),
               _FactMetaRow(label: '来源文件', value: fact.sourceName ?? '材料证据'),
-              _FactMetaRow(
-                label: '证据包编号',
-                value: fact.packageId == null ? '—' : '#${fact.packageId}',
-              ),
               const SizedBox(height: AppSpacing.md),
               AppButton(
                 label: '查看原始证据包',
@@ -282,7 +278,7 @@ class _WikiDraftScreenState extends State<WikiDraftScreen> {
           const SizedBox(height: AppSpacing.lg),
           const EvidenceSectionTitle('正文'),
           EvidenceCard(
-            child: Text(
+            child: WikiMarkdown(
               (draft.bodyText ?? '').trim().isEmpty
                   ? '本次草稿没有正文，请回到材料重新生成'
                   : draft.bodyText!.trim(),

@@ -76,6 +76,52 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('项目概览', () {
+    testWidgets('引导读取项目事实，跳过状态按项目保存并可重新展开', (tester) async {
+      final harness = ProjectsTestHarness();
+      await harness.bootstrap();
+      registerOverviewMocks(harness, tasks: const []);
+      registerOverviewMocks(harness, projectId: 12, tasks: const []);
+      harness.helper.whenGet('/projects/11/onboarding', {
+        'has_task': false, 'has_teammate': true, 'has_axis_delegation': true,
+        'has_adopted_evidence': true, 'has_published_report': true, 'has_knowledge': false,
+      });
+      final router = await harness.pumpApp(tester, location: '/projects/11');
+      expect(find.text('玩转项目 6 步 · 3/6'), findsOneWidget);
+      await tester.ensureVisible(find.text('跳过引导'));
+      await tester.tap(find.text('跳过引导'));
+      await tester.pumpAndSettle();
+      expect(find.text('查看项目引导'), findsOneWidget);
+      router.go('/projects/12');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('玩转项目 6 步'), findsOneWidget);
+      router.go('/projects/11');
+      await tester.pumpAndSettle();
+      expect(find.text('查看项目引导'), findsOneWidget);
+      await tester.tap(find.text('查看项目引导'));
+      await tester.pumpAndSettle();
+      expect(find.text('1. 建第一条待办'), findsOneWidget);
+    });
+
+    testWidgets('旧服务无引导接口时从本项目成员、任务、人轴、材料与汇报取事实', (tester) async {
+      final harness = ProjectsTestHarness();
+      await harness.bootstrap();
+      registerOverviewMocks(harness);
+      harness.helper.whenGet('/projects/11/onboarding', {'code': 404, 'message': '未找到'}, statusCode: 404);
+      harness.helper.whenGet('/projects/11/tree', {'nodes': [
+        {'id': 1, 'node_type_key': 'person', 'children': [
+          {'parent_id': 1, 'node_type_key': 'work_item', 'assignees': [{'user_id': 5}]},
+        ]},
+      ]}, query: {'format': 'nested'});
+      harness.helper.whenGet('/projects/11/llm-wiki', {
+        'materials': [{'status': 'adopted'}], 'pages': [],
+      });
+      harness.helper.whenGet('/projects/11/agent-reports', {'items': [{'status': 'submitted'}]});
+      harness.helper.whenGet('/projects/11/personal-knowledge', {'entries': [{'title': '项目复盘'}]});
+      harness.helper.whenGet('/projects/11/knowledge-space', {'pages': []});
+      await harness.pumpScreen(tester, const ProjectOverviewScreen(projectId: 11));
+      expect(find.text('玩转项目 6 步 · 5/6'), findsOneWidget);
+    });
+
     testWidgets('加载中展示载入提示', (tester) async {
       final harness = ProjectsTestHarness();
       await harness.bootstrap();
@@ -108,6 +154,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('正在载入项目详情…'), findsNothing);
+      await tester.tap(find.textContaining('玩转项目 6 步'));
+      await tester.pumpAndSettle();
       expect(find.text('项目任务待办 · 0'), findsOneWidget);
     });
 
@@ -121,13 +169,15 @@ void main() {
       expect(find.text('项目终责负责人'), findsOneWidget);
       expect(find.text('王宁'), findsWidgets);
       expect(find.text('成员 2 人'), findsOneWidget);
-      expect(find.text('邀请新成员加入'), findsOneWidget);
+      expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '邀请成员')).onPressed, isNotNull);
 
       expect(find.text('项目任务待办 · 3'), findsOneWidget);
       // 任务标题在「任务待办」列表与「任务看板」列中各出现一次
       expect(find.text('需求方案确认'), findsWidgets);
       expect(find.text('交互原型设计'), findsWidgets);
 
+      await tester.drag(find.byType(ListView), const Offset(0, -450));
+      await tester.pumpAndSettle();
       expect(find.text('任务看板'), findsWidgets);
       expect(find.text('待办 · 1'), findsOneWidget);
       expect(find.text('进行中 · 1'), findsOneWidget);
@@ -157,7 +207,7 @@ void main() {
 
       await harness.pumpScreen(tester, const ProjectOverviewScreen(projectId: 11));
 
-      expect(find.text('邀请新成员加入'), findsNothing);
+      expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '邀请成员')).onPressed, isNull);
       expect(find.text('项目任务待办 · 3'), findsOneWidget);
     });
 
@@ -212,7 +262,7 @@ void main() {
       await harness.pumpScreen(tester, const ProjectOverviewScreen(projectId: 11));
 
       // 后端邀请接口要求 member.pull，接口未透出该能力时宁可不显示
-      expect(find.text('邀请新成员加入'), findsNothing);
+      expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '邀请成员')).onPressed, isNull);
       expect(find.text('项目任务待办 · 3'), findsOneWidget);
     });
 
@@ -231,7 +281,7 @@ void main() {
 
       await harness.pumpScreen(tester, const ProjectOverviewScreen(projectId: 11));
 
-      expect(find.text('邀请新成员加入'), findsOneWidget);
+      expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '邀请成员')).onPressed, isNotNull);
     });
 
     testWidgets('成员统计按现任成员计数，排除已退出成员', (tester) async {
@@ -273,6 +323,9 @@ void main() {
 
       await harness.pumpScreen(tester, const ProjectOverviewScreen(projectId: 11));
 
+      await tester.tap(find.textContaining('玩转项目 6 步'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.textContaining('服务端繁忙，点击重试').first);
       expect(find.textContaining('服务端繁忙，点击重试'), findsWidgets);
       final before = harness.helper.history
           .where((item) => item.url.path.endsWith('/tasks'))
@@ -340,7 +393,7 @@ void main() {
       await harness.pumpScreen(tester, const ProjectOverviewScreen(projectId: 11));
 
       expect(find.textContaining('权限信息加载失败'), findsOneWidget);
-      expect(find.text('邀请新成员加入'), findsNothing);
+      expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '邀请成员')).onPressed, isNull);
       expect(find.text('项目任务待办 · 3'), findsOneWidget);
     });
 

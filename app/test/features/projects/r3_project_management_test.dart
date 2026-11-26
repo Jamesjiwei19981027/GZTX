@@ -72,8 +72,7 @@ void main() {
     h.helper.whenGet('/projects/11/tasks', {'items': [], 'total': 0});
     h.helper.register('PATCH', '/projects/11', projectJson(name: '新版项目'));
     await h.pumpApp(tester, location: '/projects/11');
-    await tester.tap(
-        find.byWidgetPredicate((w) => w is AppIcon && w.name == 'settings'));
+    await tester.tap(find.widgetWithText(TextButton, '项目设置'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('修改项目名称'));
     await tester.pumpAndSettle();
@@ -233,6 +232,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('确认移出'));
     await tester.pumpAndSettle();
+    expect(find.text('成员已移出企业'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
     expect(find.text('林悦'), findsNothing);
     expect(h.helper.history.where((r) => r.method == 'DELETE').single.url.path,
         '/api/v1/companies/1/members/6');
@@ -293,6 +294,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('需要公司超级管理员'), findsOneWidget);
     expect(find.text('普通成员'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('C16 非负责人直接打开策略页被拒绝，不读取策略', (tester) async {
@@ -453,7 +455,7 @@ void main() {
       'can_invite': true
     });
     await h.pumpScreen(tester, const ProjectOverviewScreen(projectId: 11));
-    expect(find.text('邀请新成员加入'), findsOneWidget);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '邀请成员')).onPressed, isNotNull);
   });
 
   testWidgets('C18 服务端明确禁止邀请时PM身份不会覆盖can_invite', (tester) async {
@@ -465,6 +467,6 @@ void main() {
     h.helper.whenGet('/projects/11/my-permissions',
         {...permissionsJson(), 'can_invite': false});
     await h.pumpScreen(tester, const ProjectOverviewScreen(projectId: 11));
-    expect(find.text('邀请新成员加入'), findsNothing);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '邀请成员')).onPressed, isNull);
   });
 }

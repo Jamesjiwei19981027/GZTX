@@ -261,9 +261,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       _countdown.start(result.resendAfterSeconds);
       setState(() {
-        _hint = result.debugCode != null
-            ? '验证码已发送（调试码: ${result.debugCode}）'
-            : '验证码已发送至您的手机/邮箱';
+        _hint = '验证码已发送至您的手机/邮箱';
       });
     } catch (e) {
       if (!mounted) return;

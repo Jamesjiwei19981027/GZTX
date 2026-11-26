@@ -110,18 +110,27 @@ class _WorkKanbanScreenState extends State<WorkKanbanScreen> {
   }
 
   Future<void> _move(WorkTask task, int status) async {
-    if (task.status == status) return;
+    if (_movingTaskId != null || task.status == status) return;
     if (task.isAxisLocked) {
       showAppToast(context, '该事项由人轴责任节点同步，不能在看板直接改状态', type: ToastType.warning);
       return;
     }
     HapticFeedback.lightImpact();
     setState(() => _movingTaskId = task.id);
+    WorkTask? nextInstance;
     try {
       if (status == 2) {
-        await _api.completeTask(task.id);
+        nextInstance = await _api.completeTask(task.id);
       } else if (task.status == 2) {
         await _api.uncompleteTask(task.id);
+        if (mounted) {
+          setState(() => _tasks = [
+                for (final item in _tasks)
+                  item.id == task.id
+                      ? item.copyWith(status: 0, clearCompletedAt: true)
+                      : item
+              ]);
+        }
         if (status != 0) {
           await _api.updateTask(task.id, {'status': status});
         }
@@ -129,7 +138,15 @@ class _WorkKanbanScreenState extends State<WorkKanbanScreen> {
         await _api.updateTask(task.id, {'status': status});
       }
       if (!mounted) return;
-      await _load();
+      setState(() => _tasks = [
+            if (nextInstance != null &&
+                !_tasks.any((item) => item.id == nextInstance!.id))
+              nextInstance,
+            for (final item in _tasks)
+              item.id == task.id
+                  ? item.copyWith(status: status, clearCompletedAt: status != 2)
+                  : item,
+          ]);
     } catch (error) {
       if (!mounted) return;
       showAppToast(context, describeError(error).message,
@@ -415,6 +432,10 @@ class _Column extends StatelessWidget {
                             const SizedBox(height: AppSpacing.sm),
                         itemBuilder: (context, index) {
                           final task = tasks[index];
+                          if (task.isAxisLocked) {
+                            return _KanbanCard(
+                                task: task, onTap: () => onOpenTask(task));
+                          }
                           return LongPressDraggable<int>(
                             data: task.id,
                             onDragStarted: HapticFeedback.mediumImpact,
@@ -542,6 +563,7 @@ class _KanbanCard extends StatelessWidget {
                     ),
                   ),
                   WorkPriorityBadge(priority: task.priority),
+                  if (task.isAxisLocked) WorkResponsibilityLink(task: task),
                 ],
               ),
               if (onMove != null && !task.isAxisLocked) ...[

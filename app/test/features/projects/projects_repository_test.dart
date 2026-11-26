@@ -174,7 +174,7 @@ void main() {
       expect(members.length, 2);
       expect(members.first.name, '王宁');
       expect(members.first.isManager, isTrue);
-      expect(members.first.roleLabel, 'PM 负责人');
+      expect(members.first.roleLabel, '项目负责人');
       expect(members.last.isManager, isFalse);
       expect(members.last.roleLabel, '成员');
     });

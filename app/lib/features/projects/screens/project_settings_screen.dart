@@ -419,7 +419,7 @@ class _ProjectSettingsScreenState extends State<ProjectSettingsScreen> {
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
             child: InfoBanner(
-              message: '你没有归档权限。归档需要项目负责人 (PM)、企业管理员或具备管理授权的受托管理人。',
+              message: '你没有归档权限。归档需要项目负责人、企业管理员或具备管理授权的受托管理人。',
               tone: InfoBannerTone.warning,
               icon: 'warning',
             ),
@@ -443,8 +443,8 @@ class _ProjectSettingsScreenState extends State<ProjectSettingsScreen> {
               showChevron: false,
             ),
             const AppListTile(
-              title: '数据隔离状态',
-              subtitle: '独立沙箱安全隔离',
+              title: '项目数据',
+              subtitle: '成员按本项目权限查看与协作',
               showChevron: false,
             ),
           ],
@@ -492,7 +492,7 @@ class _ProjectSettingsScreenState extends State<ProjectSettingsScreen> {
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
             child: InfoBanner(
-              message: '你是项目负责人，需先把 PM 转让给其他成员后才能退出项目',
+              message: '你是项目负责人，需先将负责人职责转交给其他成员后才能退出项目',
               tone: InfoBannerTone.info,
               icon: 'info',
             ),

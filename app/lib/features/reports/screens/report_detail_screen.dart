@@ -26,6 +26,7 @@ class ReportDetailScreen extends StatefulWidget {
     this.userId,
     this.projectId,
     this.projectName,
+    this.onSelectProject,
     this.reportId,
     this.fromManager = false,
     this.mode = ReportDetailMode.history,
@@ -35,6 +36,7 @@ class ReportDetailScreen extends StatefulWidget {
   final int? userId;
   final int? projectId;
   final String? projectName;
+  final ValueChanged<ProjectOption>? onSelectProject;
   final int? reportId;
   final bool fromManager;
   final ReportDetailMode mode;
@@ -209,13 +211,10 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
     if (projectId <= 0) {
       return AppScaffold(
         title: title,
-        body: const AppEmptyState(
-          title: '请选择具体项目',
-          description: '汇报按项目隔离，请先切换到具体项目',
-          icon: AppIcon(
-            'folder',
-            size: 18,
-          ),
+        body: ReportProjectPrompt(
+          description: '选择项目后可查看汇报记录和送达状态。',
+          projects: ReportScope.projectOptions(context, null),
+          onSelect: widget.onSelectProject,
         ),
       );
     }
@@ -416,7 +415,6 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
               _metaLine(
                   '项目归属', ReportScope.projectName(context, widget.projectName)),
               _metaLine('直属接收', '${supervisor.name}（${delivery.leaderStatus}）'),
-              _metaLine('不可变版本', '汇报编号 ${report.id}（系统严格归档）'),
             ],
           ),
         ),
@@ -444,6 +442,12 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
             api: _api!,
             onSaved: (saved) => setState(() => _selected = saved)),
         const SizedBox(height: AppSpacing.lg),
+        if (report.requiresRevision &&
+            report.authorUserId == ReportScope.userId(context, widget.userId))
+          AppButton(
+              label: '修改并重新提交',
+              onPressed: () => context.push(
+                  '/reports/create?projectId=$projectId&draftReportId=${report.id}')),
         if (widget.fromManager)
           AppButton(
             label: '返回下属收件箱',

@@ -107,8 +107,12 @@ void main() {
     await gesture.up();
     await tester.pump();
 
-    // 弹出只读警告 Toast
-    expect(find.text('该事项由人轴责任节点同步，不能在看板直接改状态'), findsOneWidget);
+    expect(harness.api.tasks.firstWhere((task) => task.id == 104).status, 0);
+    expect(find.text('责任链 · 查看节点'), findsOneWidget);
+    expect(
+        find.ancestor(
+            of: lockedCard, matching: find.byType(LongPressDraggable<int>)),
+        findsNothing);
     await tester.pump(const Duration(seconds: 3));
   });
 
@@ -178,7 +182,8 @@ void main() {
 
     // 并且触发了下一期任务生成（总任务数增加了新的待办）
     expect(
-      harness.api.tasks.any((t) => t.title == '周会例行汇报' && t.status == 0 && t.id != 888),
+      harness.api.tasks
+          .any((t) => t.title == '周会例行汇报' && t.status == 0 && t.id != 888),
       isTrue,
     );
   });
@@ -206,7 +211,8 @@ void main() {
     // 模拟在路由返回时向 api 添加了一条新完成任务
     // 点击按钮前记录加载次数或直接验证返回后数据更新
     final createBtnInDoneColumn = find.descendant(
-      of: find.ancestor(of: find.text('暂无「已完成」事项'), matching: find.byType(DragTarget<int>)),
+      of: find.ancestor(
+          of: find.text('暂无「已完成」事项'), matching: find.byType(DragTarget<int>)),
       matching: find.text('在此状态新建'),
     );
     expect(createBtnInDoneColumn, findsOneWidget);

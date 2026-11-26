@@ -32,6 +32,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   final _confirm = TextEditingController();
   final _countdown = CountdownController();
   bool _busy = false;
+  bool _obscure = true;
   String? _error;
   String? _hint;
   AuthApi get _api => widget.api ?? AuthApi(context.read<AuthState>().api);
@@ -80,8 +81,10 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
         ? '请输入注册时使用的邮箱或手机号'
         : _code.text.trim().isEmpty
             ? '请输入验证码'
-            : AuthValidators.validatePassword(_password.text) ??
-                (_password.text != _confirm.text ? '两次输入的密码不一致' : null);
+            : AuthValidators.validatePassword(_password.text.trim()) ??
+                (_password.text.trim() != _confirm.text.trim()
+                    ? '两次输入的密码不一致'
+                    : null);
     if (error != null) {
       setState(() => _error = error);
       return;
@@ -94,9 +97,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     try {
       await _api.resetPassword(
           channel: channel!,
-          target: _target.text,
-          code: _code.text,
-          newPassword: _password.text);
+          target: _target.text.trim(),
+          code: _code.text.trim(),
+          newPassword: _password.text.trim());
       if (!mounted) return;
       if (widget.onReset != null) {
         widget.onReset!(_target.text.trim());
@@ -157,14 +160,26 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                       key: const ValueKey('reset-new-password'),
                       controller: _password,
                       label: '新密码',
-                      obscureText: true,
+                      obscureText: _obscure,
+                      suffix: IconButton(
+                          tooltip: _obscure ? '显示密码' : '隐藏密码',
+                          onPressed: () => setState(() => _obscure = !_obscure),
+                          icon: Icon(_obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined)),
                       enabled: !_busy),
                   const SizedBox(height: AppSpacing.lg),
                   AppTextField(
                       key: const ValueKey('reset-confirm-password'),
                       controller: _confirm,
                       label: '确认新密码',
-                      obscureText: true,
+                      obscureText: _obscure,
+                      suffix: IconButton(
+                          tooltip: _obscure ? '显示密码' : '隐藏密码',
+                          onPressed: () => setState(() => _obscure = !_obscure),
+                          icon: Icon(_obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined)),
                       enabled: !_busy),
                   const SizedBox(height: AppSpacing.xl),
                   AppButton(

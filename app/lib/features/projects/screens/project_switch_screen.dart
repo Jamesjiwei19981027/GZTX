@@ -152,7 +152,7 @@ class _ProjectSwitchScreenState extends State<ProjectSwitchScreen> {
       children: [
         AppListSection(
           header: '全局视图',
-          footer: '“全部项目”仅作为个人待办与日程汇总，不合并各项目的原始 AI 与人轴上下文',
+          footer: '在全部项目中查看个人待办、日程与知识。查看人轴时请选择具体项目。',
           children: [
             AppListTile(
               leading: const AppIcon(
@@ -196,12 +196,13 @@ class _ProjectSwitchScreenState extends State<ProjectSwitchScreen> {
                 title: project.name,
                 subtitle: project.description ?? '项目协同工作区',
                 showChevron: false,
-                trailing: current?.id == project.id
-                    ? const AppIcon(
-                        'check',
-                        size: 18,
-                      )
-                    : null,
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (current?.id == project.id) const AppIcon('check', size: 18),
+                  TextButton(
+                    onPressed: () => context.push('/projects/${project.id}'),
+                    child: const Text('详情'),
+                  ),
+                ]),
                 onTap: () => _selectProject(project),
               ),
           ],

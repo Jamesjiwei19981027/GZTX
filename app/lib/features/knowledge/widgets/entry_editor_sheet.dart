@@ -19,6 +19,7 @@ class EntryEditorSheet extends StatefulWidget {
     required this.projectId,
     required this.onSubmit,
     this.onDelete,
+    this.onAsk,
     this.recorder = const UnavailableVoiceRecorder(),
     this.transcriber,
   });
@@ -30,6 +31,7 @@ class EntryEditorSheet extends StatefulWidget {
   final Future<bool> Function(String title, String bodyText, List<String> tags)
       onSubmit;
   final Future<bool> Function()? onDelete;
+  final VoidCallback? onAsk;
   final VoiceRecorder recorder;
   final VoiceTranscriber? transcriber;
 
@@ -419,6 +421,17 @@ class _EntryEditorSheetState extends State<EntryEditorSheet> {
                   isLoading: _submitting,
                   onPressed: busy ? null : _save,
                 ),
+                if (widget.onAsk != null)
+                  TextButton.icon(
+                      onPressed: busy || _dirty
+                          ? null
+                          : () {
+                              final ask = widget.onAsk!;
+                              Navigator.pop(context);
+                              ask();
+                            },
+                      icon: const Icon(Icons.chat_outlined),
+                      label: const Text('问知识助手')),
                 if (entry != null) ...[
                   const SizedBox(height: AppSpacing.sm),
                   AppButton(

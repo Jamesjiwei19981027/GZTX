@@ -56,7 +56,7 @@ void main() {
       });
     });
 
-    testWidgets('日期只有真正逾期时标红，人轴标签为中性色 $brightness', (tester) async {
+    testWidgets('日期只有真正逾期时标红，缺少节点链接的责任链标签为中性色 $brightness', (tester) async {
       await withClock(Clock.fixed(DateTime(2026, 11, 10, 12)), () async {
         final tasks = [
           const WorkTask(
@@ -92,7 +92,7 @@ void main() {
         expect(textColor('今日到期'), muted);
         expect(textColor('2026-11-09'), AppColors.danger);
         expect(textColor('2026-11-08'), muted);
-        expect(textColor('人轴'), AppColors.textSecondaryOf(dark));
+        expect(textColor('责任链'), AppColors.textSecondaryOf(dark));
         final done = tester.widget<Text>(find.text('完成事项')).style!;
         expect(done.decoration, TextDecoration.lineThrough);
         expect(done.decorationColor, theme.colorScheme.primary);

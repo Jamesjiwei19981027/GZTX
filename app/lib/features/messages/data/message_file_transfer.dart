@@ -52,7 +52,7 @@ class UnavailableMessageFilePicker implements MessageFilePicker {
   @override
   Future<PickedMessageFile?> pickFile() async {
     throw MessageFilePickerException(
-      '当前安装包尚未集成系统文件选择组件，暂时无法发送文件（已提交共享改动申请）。'
+      '文件选择器暂不可用。'
       '可先发送文字消息。',
     );
   }

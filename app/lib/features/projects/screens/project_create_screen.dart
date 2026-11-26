@@ -11,6 +11,7 @@ import 'package:worktodo_app/core/models/company.dart';
 import 'package:worktodo_app/design/design.dart';
 
 import '../data/projects_repository.dart';
+import 'project_overview_screen.dart';
 import '../widgets/project_error_view.dart';
 import '../widgets/project_widgets.dart';
 
@@ -93,6 +94,7 @@ class _ProjectCreateScreenState extends State<ProjectCreateScreen> {
 
   Future<void> _submitProject() async {
     final name = _projectName.text.trim();
+    if (_busy) return;
     if (name.isEmpty) {
       setState(() => _nameError = '请输入项目名称');
       return;
@@ -109,26 +111,33 @@ class _ProjectCreateScreenState extends State<ProjectCreateScreen> {
       _nameError = null;
     });
     final auth = context.authStateRead;
+    final userId = auth.currentUser?.id;
     final router = GoRouter.maybeOf(context);
     final navigator = Navigator.of(context);
     try {
       final created = await ProjectsRepository(auth.api)
           .createProject(name: name, companyId: company.id);
       if (!mounted) return;
-      setState(() => _busy = false);
-      showAppToast(context, '项目「${created.name}」已创建', type: ToastType.success);
-      // 必须先关闭新建页（及上游切换页）再刷新项目列表、切换项目：
-      // AuthState 一通知，路由就按当前地址重建，之后再 pop 页面会残留在屏幕上。
-      if (router != null) {
-        while (router.canPop()) {
-          router.pop();
-        }
-      } else {
-        navigator.maybePop();
+      if (auth.currentUser?.id == userId && auth.currentCompany?.id == company.id) {
+        await auth.refreshProjects();
       }
-      await auth.refreshProjects();
-      final matched = auth.projects.where((item) => item.id == created.id);
-      auth.selectProject(matched.isNotEmpty ? matched.first : created);
+      if (!mounted) return;
+      if (userId == null || !auth.selectCreatedProject(created, userId: userId, companyId: company.id)) {
+        _projectName.clear();
+        setState(() {
+          _busy = false;
+          _error = '项目已创建，请切回原工作区查看。';
+        });
+        return;
+      }
+      showAppToast(context, '项目「${created.name}」已创建', type: ToastType.success);
+      if (router != null) {
+        router.replace('/projects/${created.id}');
+      } else {
+        navigator.pushReplacement(MaterialPageRoute<void>(
+          builder: (_) => ProjectOverviewScreen(projectId: created.id),
+        ));
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -140,13 +149,17 @@ class _ProjectCreateScreenState extends State<ProjectCreateScreen> {
 
   Future<void> _submitCompany() async {
     final name = _companyName.text.trim();
-    final slug = _cleanSlug(_companySlug.text);
+    final customSlug = _companySlug.text.trim();
+    final slug = customSlug.isEmpty
+        ? 'team-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
+        : _cleanSlug(customSlug);
+    if (_busy) return;
     if (name.isEmpty) {
       setState(() => _nameError = '请输入公司名称');
       return;
     }
     if (slug.isEmpty) {
-      setState(() => _error = '请输入有效的公司英文代号 (slug)');
+      setState(() => _error = '请输入有效的英文标识，或留空自动生成');
       return;
     }
 
@@ -331,8 +344,8 @@ class _ProjectCreateScreenState extends State<ProjectCreateScreen> {
       const SizedBox(height: AppSpacing.lg),
       AppTextField(
         controller: _companySlug,
-        label: '英文唯一标识 (Slug)',
-        placeholder: '例如 future-tech',
+        label: '英文标识（选填）',
+        placeholder: '留空将自动生成',
         prefix: const AppIcon('lock', size: 18),
       ),
       const SizedBox(height: AppSpacing.sm),
@@ -348,7 +361,7 @@ class _ProjectCreateScreenState extends State<ProjectCreateScreen> {
         size: AppButtonSize.lg,
         isFullWidth: true,
         isLoading: _busy,
-        onPressed: _busy ? null : _submitCompany,
+        onPressed: _busy || _createdCompany != null ? null : _submitCompany,
       ),
     ];
   }

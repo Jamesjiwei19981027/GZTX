@@ -77,7 +77,7 @@ class AxisStoredAuditResult extends StatelessWidget {
           Text(finding.description,
               style: const TextStyle(fontSize: 14, height: 1.5)),
           if (finding.matterIds.isNotEmpty)
-            Text('关联事项：${finding.matterIds.map((id) => '#$id').join('、')}',
+            Text('关联事项：${finding.matterIds.length} 项',
                 style: secondary),
         ],
         if (node.suggestedActions.isNotEmpty) ...[

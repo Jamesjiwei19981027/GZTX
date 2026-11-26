@@ -212,6 +212,27 @@ class ReportStatusChip extends StatelessWidget {
 }
 
 /// 汇报项目选择条。只有一个项目时展示静态名称，多于一个项目可切换。
+class ReportProjectPrompt extends StatelessWidget {
+  const ReportProjectPrompt({
+    super.key,
+    required this.description,
+    required this.projects,
+    this.onSelect,
+  });
+
+  final String description;
+  final List<ProjectOption> projects;
+  final ValueChanged<ProjectOption>? onSelect;
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        ReportProjectBar(
+            projectName: '选择项目', projects: projects, onSelect: onSelect),
+        Expanded(
+            child: AppEmptyState(title: '请选择具体项目', description: description)),
+      ]);
+}
+
 class ReportProjectBar extends StatelessWidget {
   const ReportProjectBar({
     super.key,
@@ -227,7 +248,9 @@ class ReportProjectBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = isDarkMode(context);
-    final canSwitch = projects.length > 1 && onSelect != null;
+    final canSwitch = projects.isNotEmpty &&
+        onSelect != null &&
+        (projects.length > 1 || !projects.any((p) => p.name == projectName));
     return Material(
       color: dark ? AppColors.darkSurface : AppColors.surface,
       child: InkWell(
@@ -236,7 +259,7 @@ class ReportProjectBar extends StatelessWidget {
                 await showAppActionSheet(
                   context: context,
                   title: '选择汇报项目',
-                  message: '不同项目的对话、汇报与草稿严格隔离',
+                  message: '选择你要查看或记录进展的项目',
                   actions: [
                     for (final project in projects)
                       AppActionSheetItem(

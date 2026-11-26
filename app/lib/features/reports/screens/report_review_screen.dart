@@ -25,6 +25,7 @@ class ReportReviewScreen extends StatefulWidget {
     this.userId,
     this.projectId,
     this.projectName,
+    this.onSelectProject,
     this.mode = ReportReviewMode.bindings,
     this.reportId,
     this.nodeId,
@@ -34,6 +35,7 @@ class ReportReviewScreen extends StatefulWidget {
   final int? userId;
   final int? projectId;
   final String? projectName;
+  final ValueChanged<ProjectOption>? onSelectProject;
   final ReportReviewMode mode;
   final int? reportId;
   final int? nodeId;
@@ -43,7 +45,7 @@ class ReportReviewScreen extends StatefulWidget {
 }
 
 class _ReportReviewScreenState extends State<ReportReviewScreen> {
-  final TextEditingController _comment = TextEditingController();
+  int? _lastReportId;
   ReportsApi? _api;
   int _projectId = 0;
   int _version = 0;
@@ -60,6 +62,7 @@ class _ReportReviewScreenState extends State<ReportReviewScreen> {
   List<ReportMember> _members = const [];
   List<ReportConflict> _conflicts = const [];
   List<AgentReport> _reviewableReports = const [];
+  final _supplements = <(int, int), String>{};
 
   @override
   void didChangeDependencies() {
@@ -72,7 +75,8 @@ class _ReportReviewScreenState extends State<ReportReviewScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.projectId != widget.projectId ||
         oldWidget.api != widget.api ||
-        oldWidget.mode != widget.mode) {
+        oldWidget.mode != widget.mode ||
+        oldWidget.reportId != widget.reportId) {
       _sync();
     }
   }
@@ -83,7 +87,8 @@ class _ReportReviewScreenState extends State<ReportReviewScreen> {
     if (_synced &&
         api == _api &&
         projectId == _projectId &&
-        widget.mode == _mode) {
+        widget.mode == _mode &&
+        _lastReportId == widget.reportId) {
       return;
     }
     _synced = true;
@@ -95,7 +100,7 @@ class _ReportReviewScreenState extends State<ReportReviewScreen> {
     _reviewableReports = const [];
     _error = null;
     _notice = null;
-    _comment.clear();
+    _lastReportId = widget.reportId;
     _load();
   }
 
@@ -139,8 +144,26 @@ class _ReportReviewScreenState extends State<ReportReviewScreen> {
           _loading = false;
         });
       } else {
+        final id = widget.reportId;
+        final reports = id == null
+            ? await _api!.listMyReports(projectId: projectId)
+            : [await _api!.getReport(id)];
+        final revised = {
+          for (final report in reports)
+            if (report.isSubmitted &&
+                report.payloadJson['revision_of_report_id'] is int)
+              report.payloadJson['revision_of_report_id'] as int,
+        };
         if (_disposed || version != _version) return;
-        setState(() => _loading = false);
+        setState(() {
+          _reviewableReports = reports
+              .where((r) =>
+                  r.projectId == projectId &&
+                  (id != null ||
+                      (r.requiresRevision && !revised.contains(r.id))))
+              .toList();
+          _loading = false;
+        });
       }
     } catch (cause) {
       if (_disposed || version != _version) return;
@@ -180,7 +203,6 @@ class _ReportReviewScreenState extends State<ReportReviewScreen> {
   @override
   void dispose() {
     _disposed = true;
-    _comment.dispose();
     super.dispose();
   }
 
@@ -195,13 +217,10 @@ class _ReportReviewScreenState extends State<ReportReviewScreen> {
     if (projectId <= 0) {
       return AppScaffold(
         title: title,
-        body: const AppEmptyState(
-          title: '请选择具体项目',
-          description: '汇报审核按项目隔离，请先切换到具体项目',
-          icon: AppIcon(
-            'folder',
-            size: 18,
-          ),
+        body: ReportProjectPrompt(
+          description: '选择项目后即可查看核验意见与待补材料。',
+          projects: ReportScope.projectOptions(context, null),
+          onSelect: widget.onSelectProject,
         ),
       );
     }
@@ -299,8 +318,8 @@ class _ReportReviewScreenState extends State<ReportReviewScreen> {
         break;
       }
     }
-    final name = member?.displayName ??
-        (binding.isProjectAgent ? '项目管理者' : '成员（编号 ${binding.userId ?? '-'}）');
+    final name =
+        member?.displayName ?? (binding.isProjectAgent ? '项目管理者' : '项目成员');
     return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
@@ -352,103 +371,62 @@ class _ReportReviewScreenState extends State<ReportReviewScreen> {
   }
 
   Widget _followupView(int projectId) {
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      children: [
-        Row(
-          children: [
-            const ReportStatusChip(
-              label: '待补材料',
-              tone: ReportBannerTone.warning,
-            ),
-            const Spacer(),
-            Flexible(
-              child: Text(
-                ReportScope.projectName(context, widget.projectName),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                    fontSize: 12, color: AppColors.textTertiary),
+    if (_reviewableReports.isEmpty) {
+      return const AppEmptyState(
+          title: '暂无待补汇报', description: '收到退回意见后，可以在这里修改并重新提交。');
+    }
+    final userId = ReportScope.userId(context, widget.userId);
+    return ListView(padding: const EdgeInsets.all(AppSpacing.lg), children: [
+      for (final report in _reviewableReports)
+        ReportCard(
+          key: ValueKey((projectId, report.id)),
+          margin: const EdgeInsets.only(bottom: AppSpacing.md),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(report.summaryPreview,
+                style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.sm),
+            ReportReviewCard(
+                key: ValueKey('followup-${report.id}'),
+                report: report,
+                api: _api!,
+                onSaved: (_) => _load()),
+            if (report.authorUserId == userId && report.requiresRevision) ...[
+              TextFormField(
+                initialValue: _supplements[(projectId, report.id)] ?? '',
+                maxLines: 3,
+                minLines: 1,
+                decoration: const InputDecoration(labelText: '补充说明'),
+                onChanged: (value) =>
+                    _supplements[(projectId, report.id)] = value,
               ),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.sm),
+              AppButton(
+                  label: '上传材料',
+                  variant: AppButtonVariant.secondary,
+                  onPressed: () => context.push(
+                          Uri(path: '/evidence/submit', queryParameters: {
+                            'projectId': '$projectId',
+                            'reportId': '${report.id}',
+                            if (widget.nodeId != null)
+                              'nodeId': '${widget.nodeId}'
+                          }).toString(),
+                          extra: {
+                            'summary':
+                                _supplements[(projectId, report.id)]?.trim()
+                          })),
+              AppButton(
+                  label: '修改并重新提交',
+                  onPressed: () => context.push(
+                          '/reports/create?projectId=$projectId&draftReportId=${report.id}',
+                          extra: {
+                            'supplement':
+                                _supplements[(projectId, report.id)]?.trim()
+                          })),
+            ],
+          ]),
         ),
-        const SizedBox(height: AppSpacing.lg),
-        const Text(
-          '请补充验收材料与最终清单',
-          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w500),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        const Text(
-          '追问由直属领导在项目内发起，经站内消息沟通，不跨项目读取资料',
-          style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        const ReportInfoBanner(
-          '你的汇报描述与现有材料可能不一致。请补充验收清单，或把未完成的表述改为“进行中”。',
-        ),
-        if (_notice != null) ...[
-          const SizedBox(height: AppSpacing.md),
-          ReportInfoBanner(_notice!, tone: ReportBannerTone.info),
-        ],
-        const SizedBox(height: AppSpacing.lg),
-        const ReportSectionTitle('补充说明'),
-        const SizedBox(height: AppSpacing.sm),
-        AppTextField(
-          controller: _comment,
-          minLines: 3,
-          maxLines: 6,
-          keyboardType: TextInputType.multiline,
-          placeholder: '说明当前进度与尚未完成的事项…',
-          clearButtonEnabled: false,
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        const ReportInfoBanner(
-          '补充后沿原项目与人轴链路递交，不跨项目读取其他资料。追问建议通过站内消息闭环沟通。',
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        Row(
-          children: [
-            Expanded(
-              child: AppButton(
-                label: '上传材料',
-                variant: AppButtonVariant.secondary,
-                icon: const AppIcon(
-                  'file',
-                  size: 18,
-                ),
-                onPressed: () => context.push(
-                  Uri(path: '/evidence/submit', queryParameters: {
-                    'projectId': '$projectId',
-                    if (widget.nodeId != null) 'nodeId': '${widget.nodeId}',
-                    if (widget.reportId != null)
-                      'reportId': '${widget.reportId}',
-                  }).toString(),
-                  extra: {'summary': _comment.text.trim()},
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: AppButton(
-                label: '更新汇报草稿',
-                icon: const AppIcon('edit', size: 18, color: Colors.white),
-                onPressed: () => context.push(
-                  Uri(path: '/reports/create', queryParameters: {
-                    'projectId': '$projectId',
-                    if (widget.reportId != null)
-                      'draftReportId': '${widget.reportId}',
-                  }).toString(),
-                  extra: {'supplement': _comment.text.trim()},
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xl),
-      ],
-    );
+    ]);
   }
 
   Widget _conflictView(int projectId) {
@@ -517,8 +495,7 @@ class _ReportReviewScreenState extends State<ReportReviewScreen> {
                       borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                     ),
                     child: Text(
-                      '${conflict.detail}'
-                      '${conflict.taskId == null ? '' : '\n关联任务编号：${conflict.taskId}'}',
+                      conflict.detail,
                       style: const TextStyle(fontSize: 12, height: 1.5),
                     ),
                   ),
@@ -531,9 +508,8 @@ class _ReportReviewScreenState extends State<ReportReviewScreen> {
         if (_reviewableReports.isEmpty)
           const ReportInfoBanner('暂无可核验的成员汇报。只有汇报接收上级或项目负责人可以记录核验意见。'),
         for (final report in _reviewableReports) ...[
-          Text('成员汇报 ${report.id}',
+          Text(report.summaryPreview,
               style: const TextStyle(fontWeight: FontWeight.w500)),
-          Text(report.summaryPreview),
           ReportReviewCard(
               key: ValueKey('review-${report.id}'), report: report, api: _api!),
           const SizedBox(height: AppSpacing.md),

@@ -3,7 +3,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/auth_provider.dart';
 import '../../../core/errors/app_error.dart';
-import '../../../core/models/project.dart';
 import '../../../design/design.dart';
 import '../data/reports_api.dart';
 import '../models/report_capabilities.dart';
@@ -57,6 +56,7 @@ class _ReportHubScreenState extends State<ReportHubScreen> {
   List<AgentReport> _myReports = const [];
   List<AgentReport> _inboxReports = const [];
   List<ReportMember> _members = const [];
+  bool? _managerPermission;
   bool _hasDraft = false;
 
   int _version = 0;
@@ -85,10 +85,10 @@ class _ReportHubScreenState extends State<ReportHubScreen> {
   }
 
   void _sync(BuildContext context) {
-    final api = widget.api ?? ReportsApi(context.apiClient);
+    final api = widget.api ?? _api ?? ReportsApi(context.apiClient);
     final projectId = ReportScope.projectId(context, widget.projectId);
     final userId = ReportScope.userId(context, widget.userId);
-    final store = widget.draftStore ?? ReportDraftStore();
+    final store = widget.draftStore ?? _draftStore ?? ReportDraftStore();
     final changed = api != _api ||
         projectId != _resolvedProjectId ||
         userId != _resolvedUserId ||
@@ -133,6 +133,7 @@ class _ReportHubScreenState extends State<ReportHubScreen> {
         _api!.listMyReports(projectId: projectId),
         _api!.listInbox(),
         store.load(userId: userId, projectId: projectId),
+        _api!.managerPermission(projectId, userId: userId),
       ]);
       List<ReportMember> members = const [];
       try {
@@ -145,13 +146,13 @@ class _ReportHubScreenState extends State<ReportHubScreen> {
       final inbox = results[2] as List<AgentReport>;
       final draft = results[3] as ReportDraft?;
       setState(() {
+        _managerPermission = results[4] as bool?;
         _bindings = bindings;
         _myReports = myReports;
         _members = members;
         // 与网页版一致：入口页仅统计当前项目内的收件箱汇报
         _inboxReports = inbox
-            .where((report) =>
-                report.projectId == null || report.projectId == projectId)
+            .where((report) => report.isInboxDelivery(projectId, userId))
             .toList(growable: false);
         _hasDraft = draft != null;
         _loading = false;
@@ -167,50 +168,13 @@ class _ReportHubScreenState extends State<ReportHubScreen> {
     }
   }
 
-  bool get _isManager {
-    final userId = _resolvedUserId ?? 0;
-    final projectId = _resolvedProjectId;
-
-    // 1. 已有项目级智能体绑定或有收件箱汇报
-    final hasProjectBinding = _bindings.any(
-      (binding) => binding.isProjectAgent && binding.userId == userId,
-    );
-    if (hasProjectBinding || _inboxReports.isNotEmpty) return true;
-
-    // 2. 从项目成员接口判断角色
-    for (final member in _members) {
-      if (member.userId == userId) {
-        final role = (member.role ?? '').toLowerCase();
-        if (role == 'pm' ||
-            role == 'owner' ||
-            role == 'admin' ||
-            role == 'manager') {
-          return true;
-        }
-      }
-    }
-
-    // 3. 从项目列表判断当前用户的项目权限（独立于绑定是否存在）
-    final auth = context.authStateRead;
-    Project? currentProj;
-    for (final p in auth.projects) {
-      if (p.id == projectId) {
-        currentProj = p;
-        break;
-      }
-    }
-    currentProj ??=
-        auth.currentProject?.id == projectId ? auth.currentProject : null;
-    final projRole = (currentProj?.role ?? '').toLowerCase();
-    if (projRole == 'pm' ||
-        projRole == 'owner' ||
-        projRole == 'admin' ||
-        projRole == 'manager') {
-      return true;
-    }
-
-    return false;
-  }
+  bool get _isManager => ReportScope.canManageInbox(context,
+      projectId: _resolvedProjectId ?? 0,
+      userId: _resolvedUserId ?? 0,
+      permission: _managerPermission,
+      bindings: _bindings,
+      members: _members,
+      inbox: _inboxReports);
 
   int get _historyCount =>
       _myReports.where((report) => report.isSubmitted).length;
@@ -237,8 +201,7 @@ class _ReportHubScreenState extends State<ReportHubScreen> {
             const Expanded(
               child: AppEmptyState(
                 title: '请选择具体项目',
-                description: '根据安全规范，智能体会话、汇报材料与上下文在项目间严格隔离'
-                    '“全部项目”下无法确定汇报归属',
+                description: '点上方选择项目，即可写周报、查看历史或找助手聊聊。',
                 icon: AppIcon(
                   'folder',
                   size: 18,

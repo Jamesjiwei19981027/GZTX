@@ -99,8 +99,10 @@ class ApiVoiceTranscriber implements VoiceTranscriber {
           'POST',
           Uri.parse('$base/asr/transcribe'),
         )
-          ..fields
-              .addAll({'company_id': '$companyId', 'project_id': '$projectId'})
+          ..fields.addAll({
+            if (companyId > 0) 'company_id': '$companyId',
+            if (projectId > 0) 'project_id': '$projectId'
+          })
           ..files.add(http.MultipartFile.fromBytes('file', recording.bytes,
               filename: recording.filename));
     final response =

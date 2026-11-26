@@ -226,7 +226,7 @@ void main() {
     expect(find.byType(PageDetailSheet), findsOneWidget);
     expect(find.text('八项接口通过验收，两项待复核'), findsWidgets);
     expect(find.text('“八项接口通过验收”'), findsOneWidget);
-    expect(find.text('验收纪要.pdf · 材料 #12 · 第 3–5 行'), findsOneWidget);
+    expect(find.text('验收纪要.pdf · 证据材料 · 第 3–5 行'), findsOneWidget);
   });
 
   testWidgets('来源关系图可以展开，节点可点开共享页', (tester) async {
@@ -243,9 +243,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('收起来源关系图'), findsOneWidget);
-    expect(find.text('材料包 #12'), findsOneWidget);
+    expect(find.text('引用材料'), findsOneWidget);
 
-    await tester.tap(find.text('八项接口通过验收').last);
+    final graphNode = find.text('八项接口通过验收').last;
+    await tester.ensureVisible(graphNode);
+    await tester.pumpAndSettle();
+    await tester.tap(graphNode);
     await tester.pumpAndSettle();
     expect(find.byType(PageDetailSheet), findsOneWidget);
   });

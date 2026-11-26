@@ -42,7 +42,7 @@ void main() {
     await tester.pumpWidget(
         h.wrapRouted(ProjectReportScreen(api: h.api, projectId: 10)));
     await tester.pumpAndSettle();
-    expect(find.text('查看已发布版本 600'), findsOneWidget);
+    expect(find.text('查看已发布版本'), findsOneWidget);
     expect(find.text('上周已发布的完整项目摘要'), findsOneWidget);
   });
 
@@ -135,8 +135,9 @@ void main() {
             (r) => r.method == 'POST' && r.url.path.endsWith('/601/publish')),
         hasLength(1));
     expect(find.text('项目摘要已发布'), findsOneWidget);
-    await tester.ensureVisible(find.text('查看已发布版本 600'));
-    await tester.tap(find.text('查看已发布版本 600'));
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('published-summary-600')));
+    await tester.tap(find.byKey(const ValueKey('published-summary-600')));
     await tester.pumpAndSettle();
     expect(find.text('上周已发布的完整项目摘要'), findsWidgets);
   });

@@ -19,8 +19,7 @@ class _CompanyMembersScreenState extends State<CompanyMembersScreen> {
   bool _loading = true;
   bool _busy = false;
   Object? _error;
-  String? _actionError;
-  String? _message;
+  String _search = '';
   List<CompanyMember> _members = const [];
   int _seq = 0;
 
@@ -50,7 +49,6 @@ class _CompanyMembersScreenState extends State<CompanyMembersScreen> {
       _loading = true;
       _error = null;
       _members = const [];
-      _actionError = null;
     });
     try {
       final members = await _repo.fetchCompanyMembers(widget.companyId);
@@ -128,8 +126,7 @@ class _CompanyMembersScreenState extends State<CompanyMembersScreen> {
     }
     setState(() {
       _busy = true;
-      _actionError = null;
-      _message = null;
+
     });
     try {
       if (action == 'remove') {
@@ -156,13 +153,14 @@ class _CompanyMembersScreenState extends State<CompanyMembersScreen> {
       if (!mounted || seq != _seq) return;
       setState(() {
         _busy = false;
-        _message = action == 'remove' ? '成员已移出企业' : '成员设置已更新';
+
       });
+      showAppToast(context, action == 'remove' ? '成员已移出企业' : '成员设置已更新', type: ToastType.success, atBottom: true);
     } catch (error) {
       if (!mounted || seq != _seq) return;
+      showAppToast(context, projectErrorMessage(error), type: ToastType.error, atBottom: true);
       setState(() {
         _busy = false;
-        _actionError = projectErrorMessage(error);
       });
     }
   }
@@ -171,6 +169,7 @@ class _CompanyMembersScreenState extends State<CompanyMembersScreen> {
   Widget build(BuildContext context) {
     // 跟随会话权限变化；不能仅凭入口隐藏保护管理页。
     context.authState;
+    final filtered = _members.where((member) => member.name.toLowerCase().contains(_search.toLowerCase())).toList();
     return AppScaffold(
         title: '企业成员管理',
         body: !_allowed
@@ -186,17 +185,13 @@ class _CompanyMembersScreenState extends State<CompanyMembersScreen> {
                             const InfoBanner(
                                 message: '企业角色与状态影响全部项目。停用成员仍会保留在此列表，便于重新启用。'),
                             const SizedBox(height: AppSpacing.md),
-                            if (_actionError != null)
-                              InfoBanner(
-                                  message: _actionError!,
-                                  tone: InfoBannerTone.danger),
-                            if (_message != null)
-                              InfoBanner(
-                                  message: _message!,
-                                  tone: InfoBannerTone.success),
-                            if (_members.isEmpty)
-                              const AppEmptyState(title: '暂无企业成员'),
-                            for (final member in _members)
+                            AppTextField(
+                              placeholder: '搜索成员姓名',
+                              onChanged: (value) => setState(() => _search = value.trim()),
+                            ),
+                            if (filtered.isEmpty)
+                              AppEmptyState(title: _search.isEmpty ? '暂无企业成员' : '没有找到匹配的成员'),
+                            for (final member in filtered)
                               Card(
                                   child: Padding(
                                       padding:

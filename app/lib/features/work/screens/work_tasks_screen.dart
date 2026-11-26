@@ -147,77 +147,104 @@ class _WorkTasksScreenState extends State<WorkTasksScreen> {
     );
   }
 
+  final _updatingIds = <int>{};
+
   Future<void> _toggleTask(WorkTask task) async {
+    if (_busy || _updatingIds.contains(task.id)) return;
     if (task.isAxisLocked) {
       showAppToast(context, '该事项由人轴责任节点同步，请在责任节点中更新进度',
           type: ToastType.warning);
       return;
     }
+    _updatingIds.add(task.id);
+    WorkTask? nextInstance;
     try {
       if (task.isDone) {
         await _api.uncompleteTask(task.id);
       } else {
-        await _api.completeTask(task.id);
+        nextInstance = await _api.completeTask(task.id);
       }
       if (!mounted) return;
-      await _load();
+      setState(() => _tasks = [
+            if (nextInstance != null &&
+                !_tasks.any((item) => item.id == nextInstance!.id))
+              nextInstance,
+            for (final item in _tasks)
+              item.id == task.id
+                  ? item.copyWith(
+                      status: task.isDone ? 0 : 2,
+                      clearCompletedAt: task.isDone)
+                  : item
+          ]);
     } catch (error) {
-      if (!mounted) return;
-      showAppToast(context, describeError(error).message,
-          type: ToastType.error);
+      if (mounted) {
+        showAppToast(context, describeError(error).message,
+            type: ToastType.error);
+      }
+    } finally {
+      _updatingIds.remove(task.id);
     }
   }
 
-  Future<void> _runBatch(Future<void> Function() action) async {
+  Future<void> _applyBatch(
+      String label,
+      Future<BatchTaskResult> Function(List<int>) send,
+      WorkTask? Function(WorkTask) apply) async {
+    if (_busy || _selected.isEmpty) return;
+    final selected = _selected.toSet();
+    final readonly = _tasks
+        .where((t) => t.isAxisLocked && selected.contains(t.id))
+        .map((t) => t.id)
+        .toSet();
+    final editable = selected.difference(readonly);
     setState(() => _busy = true);
     try {
-      await action();
+      final result = editable.isEmpty
+          ? const BatchTaskResult(count: 0, successIds: {})
+          : await send(editable.toList());
       if (!mounted) return;
+      final succeeded = result.successIds
+          ?.intersection(editable)
+          .difference(result.skippedIds);
+      if (succeeded == null) {
+        final refreshed = await _api.listAllTasks();
+        if (!mounted) return;
+        setState(() => _tasks = refreshed);
+      } else {
+        setState(() => _tasks = [
+              for (final task in _tasks)
+                if (!succeeded.contains(task.id))
+                  task
+                else if (apply(task) case final updated?)
+                  updated,
+            ]);
+      }
+      final skippedReadonly = readonly.length + result.skippedReadonly;
+      final skipped = selected.length - (succeeded?.length ?? result.count);
       setState(() {
-        _busy = false;
         _batchMode = false;
         _selected.clear();
       });
-      await _load();
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _busy = false);
-      showAppToast(context, describeError(error).message,
-          type: ToastType.error);
-    }
-  }
-
-  Future<void> _batchComplete() async {
-    final total = _selected.length;
-    if (total == 0) return;
-    setState(() => _busy = true);
-    try {
-      final result = await _api.batchComplete(_selected.toList());
-      if (!mounted) return;
-      final readonly = result.skippedReadonly;
-      // 其余未完成的：别人名下的任务、加载后已被删除的任务等，后端不计入只读
-      final other = total - result.completed - readonly;
-      setState(() {
-        _busy = false;
-        _batchMode = false;
-        _selected.clear();
-      });
-      await _load();
-      if (!mounted) return;
       final notes = [
-        if (readonly > 0) '$readonly 项为只读投影任务未完成',
-        if (other > 0) '$other 项无法批量完成（非本人创建或已被删除），请进入任务单独处理',
+        if (skippedReadonly > 0) '$skippedReadonly 项只读责任链任务已跳过',
+        if (skipped > skippedReadonly)
+          '${skipped - skippedReadonly} 项无法批量$label，请进入任务核对',
       ];
-      if (notes.isNotEmpty) {
-        showAppToast(context, notes.join('；'), type: ToastType.warning);
-      }
+      showAppToast(context,
+          notes.isEmpty ? '已$label ${selected.length} 项任务' : notes.join('，'),
+          type: notes.isEmpty ? ToastType.success : ToastType.warning);
     } catch (error) {
-      if (!mounted) return;
-      setState(() => _busy = false);
-      showAppToast(context, describeError(error).message,
-          type: ToastType.error);
+      if (mounted) {
+        showAppToast(context, describeError(error).message,
+            type: ToastType.error);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
+
+  Future<void> _batchComplete() =>
+      _applyBatch('完成', _api.batchComplete, (task) => task.copyWith(status: 2));
 
   Future<void> _batchDelete() async {
     final confirmed = await showAppConfirmDialog(
@@ -228,7 +255,7 @@ class _WorkTasksScreenState extends State<WorkTasksScreen> {
       isDestructive: true,
     );
     if (!confirmed || !mounted) return;
-    await _runBatch(() => _api.batchDelete(_selected.toList()));
+    await _applyBatch('删除', _api.batchDelete, (task) => null);
   }
 
   Future<void> _batchReschedule() async {
@@ -241,15 +268,8 @@ class _WorkTasksScreenState extends State<WorkTasksScreen> {
     );
     if (picked == null || !mounted) return;
     final target = TaskTime.localDateKey(picked);
-    final selectedTasks =
-        _tasks.where((task) => _selected.contains(task.id)).toList();
-    await _runBatch(() async {
-      for (final task in selectedTasks) {
-        if (task.isAxisLocked) continue;
-        final targetDueIso = TaskTime.toApiDueDate(target, task.dueTime);
-        await _api.updateTask(task.id, {'due_date': targetDueIso});
-      }
-    });
+    await _applyBatch('顺延', (ids) => _api.batchReschedule(ids, target),
+        (task) => task.copyWith(rescheduledDay: target));
   }
 
   void _toggleSelectAll() {
@@ -292,6 +312,9 @@ class _WorkTasksScreenState extends State<WorkTasksScreen> {
   @override
   Widget build(BuildContext context) {
     final visible = _visibleTasks;
+    final count = filterTaskList(filterTaskWorkspace(_projectTasks, _scope),
+            status: TaskStatusFilter.all, priority: _priority, search: _search)
+        .length;
     final allSelected =
         visible.isNotEmpty && _selected.length == visible.length;
 
@@ -378,7 +401,10 @@ class _WorkTasksScreenState extends State<WorkTasksScreen> {
                   controller: _searchController,
                   placeholder: '搜索事项标题…',
                   prefix: const AppIcon('search', size: 18),
-                  onChanged: (value) => setState(() => _search = value),
+                  onChanged: (value) => setState(() {
+                    _search = value;
+                    _selected.clear();
+                  }),
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Align(
@@ -390,10 +416,13 @@ class _WorkTasksScreenState extends State<WorkTasksScreen> {
                       for (final status in TaskStatusFilter.values)
                         WorkFilterChip(
                           label: status == TaskStatusFilter.all
-                              ? '全部 (${_projectTasks.length})'
+                              ? '全部 ($count)'
                               : status.label,
                           selected: _status == status,
-                          onTap: () => setState(() => _status = status),
+                          onTap: () => setState(() {
+                            _status = status;
+                            _selected.clear();
+                          }),
                         ),
                     ],
                   ),
@@ -403,7 +432,10 @@ class _WorkTasksScreenState extends State<WorkTasksScreen> {
                   alignment: Alignment.centerLeft,
                   child: PopupMenuButton<TaskPriorityFilter>(
                     initialValue: _priority,
-                    onSelected: (value) => setState(() => _priority = value),
+                    onSelected: (value) => setState(() {
+                      _priority = value;
+                      _selected.clear();
+                    }),
                     itemBuilder: (context) => TaskPriorityFilter.values
                         .map(
                           (value) => PopupMenuItem(

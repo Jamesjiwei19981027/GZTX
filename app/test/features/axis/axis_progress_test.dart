@@ -7,7 +7,8 @@ import 'axis_test_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<void> pumpProgress(WidgetTester tester, AxisTestHarness harness) async {
+  Future<void> pumpProgress(
+      WidgetTester tester, AxisTestHarness harness) async {
     tester.view.physicalSize = const Size(430, 1200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -29,6 +30,32 @@ void main() {
     expect(find.textContaining('状态变更 · 70%'), findsOneWidget);
     expect(find.textContaining('进度更新 · 40%'), findsOneWidget);
     expect(find.textContaining('补齐员工端原型'), findsOneWidget);
+  });
+
+  testWidgets('有权限的事项可直接提交结构化进展，待审核时保留正式进度', (tester) async {
+    final harness = await AxisTestHarness.create(isPm: true);
+    harness.helper
+        .whenGet('/nodes/201/progress', AxisTestHarness.progressPayload());
+    harness.helper.whenPost(
+        '/nodes/201/evidence', {'package_id': 8, 'status': 'pending'});
+    await tester.pumpWidget(harness.wrap(AxisProgressScreen(
+      nodeId: 201,
+      projectId: AxisTestHarness.projectId,
+      api: harness.api,
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('更新节点进度'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '原型已送验');
+    await tester.tap(find.text('提交进展'));
+    await tester.pumpAndSettle();
+    final request = harness.helper.history.lastWhere((r) => r.method == 'POST');
+    expect(request.url.path, '/api/v1/nodes/201/evidence');
+    expect(request.body['summary_text'], '原型已送验');
+    expect(
+        request.body['structured'], {'percent': 70, 'status': 'in_progress'});
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('70%'), findsOneWidget);
   });
 
   testWidgets('进度接口失败时显示中文原因与重试', (tester) async {

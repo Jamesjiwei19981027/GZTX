@@ -377,3 +377,46 @@ class EvidenceLoadingState extends StatelessWidget {
     );
   }
 }
+
+/// 项目知识正文的标题、列表、强调和行内代码。
+class WikiMarkdown extends StatelessWidget {
+  const WikiMarkdown(this.text, {super.key, required this.style});
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = text.split('\n');
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final line in lines) _line(line),
+    ]);
+  }
+
+  Widget _line(String line) {
+    final heading = RegExp(r'^(#{1,6})\s+').firstMatch(line);
+    final content = heading == null
+        ? line.replaceFirst(RegExp(r'^\s*[-*+]\s+'), '• ')
+        : line.substring(heading.end);
+    final lineStyle = heading == null
+        ? style
+        : style.copyWith(
+            fontWeight: FontWeight.bold,
+            fontSize: 22.0 - heading.group(1)!.length);
+    final spans = <TextSpan>[];
+    final markup = RegExp(r'(\*\*([^*]+)\*\*|\x60([^\x60]+)\x60|\*([^*]+)\*)');
+    int from = 0;
+    for (final match in markup.allMatches(content)) {
+      spans.add(TextSpan(text: content.substring(from, match.start)));
+      spans.add(TextSpan(
+          text: match.group(2) ?? match.group(3) ?? match.group(4),
+          style: TextStyle(
+              fontWeight: match.group(2) != null ? FontWeight.bold : null,
+              fontFamily: match.group(3) != null ? 'monospace' : null,
+              fontStyle: match.group(4) != null ? FontStyle.italic : null)));
+      from = match.end;
+    }
+    if (spans.isEmpty) return Text(content, style: lineStyle);
+    spans.add(TextSpan(text: content.substring(from)));
+    return Text.rich(TextSpan(children: spans), style: lineStyle);
+  }
+}

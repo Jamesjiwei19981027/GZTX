@@ -54,7 +54,7 @@ void main() {
     expect(find.text('项目频道 (2)'), findsOneWidget);
     expect(find.text('直接私聊 (2)'), findsOneWidget);
     expect(find.text('全员交流大厅'), findsOneWidget);
-    expect(find.text('项目公共频道 #general'), findsOneWidget);
+    expect(find.text('项目公共频道'), findsNWidgets(2));
 
     await tester.tap(find.text('直接私聊 (2)'));
     await tester.pumpAndSettle();

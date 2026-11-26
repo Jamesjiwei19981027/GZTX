@@ -74,7 +74,7 @@ SupervisorResolution resolveDirectSupervisor({
 
   return SupervisorResolution(
     isValid: true,
-    name: '直属领导（编号 $parentUserId）',
+    name: '人轴直属领导',
     id: '$parentUserId',
     status: 'confirmed',
     isSelf: false,
@@ -106,14 +106,14 @@ class ReportDeliveryStatus {
 ReportDeliveryStatus getReportDeliveryStatus(AgentReport? report) {
   final isSubmitted = report != null &&
       (report.status == 'submitted' || report.status == 'aggregated');
-  final isRead = report != null && (report.read || (report.readAt ?? '').isNotEmpty);
+  final isRead =
+      report != null && (report.read || (report.readAt ?? '').isNotEmpty);
   return ReportDeliveryStatus(
     submitted: isSubmitted,
     submittedAt: report?.submittedAt,
     leaderStatus: isSubmitted ? (isRead ? '已读' : '已送达') : '未提交',
     readAt: report?.readAt,
-    rollupStatus:
-        report?.status == 'aggregated' ? '已纳入项目汇总' : '等待汇总',
+    rollupStatus: report?.status == 'aggregated' ? '已纳入项目汇总' : '等待汇总',
   );
 }
 
@@ -140,7 +140,16 @@ class ReportConflict {
   String get detail {
     if (description?.trim().isNotEmpty == true) return description!.trim();
     if (statuses.isNotEmpty) {
-      return '汇报状态：${statuses.join(' / ')}';
+      String label(String status) => switch (status) {
+            'todo' || 'pending' || '0' => '待办',
+            '1' || 'in_progress' => '进行中',
+            'done' || 'completed' || '2' => '已完成',
+            'failed' => '未完成',
+            'blocked' => '受阻',
+            'cancelled' => '已取消',
+            _ => '状态待核实'
+          };
+      return '汇报状态：${statuses.map(label).join(' / ')}';
     }
     return '汇报之间的事实描述不一致，请核对材料。';
   }
@@ -245,39 +254,37 @@ String reportErrorMessage(Object cause, {String fallback = '操作失败，请�
   if (cause is NetworkException) {
     return '网络连接异常或请求超时，请检查网络后重试';
   }
-  if (cause is AuthException) {
-    return cause.message;
-  }
-  if (cause is ValidationException) {
-    return cause.message;
-  }
-  if (cause is ApiException) {
-    switch (cause.statusCode) {
-      case 403:
-        return '没有操作权限或已不具备该项目权限';
-      case 404:
-        return cause.message.trim().isNotEmpty ? cause.message : '汇报不存在或已被删除';
-      case 502:
-        return 'AI 生成服务暂不可用，请稍后重试';
-    }
+  if (cause is AppException) {
     final message = cause.message.trim();
     const known = {
       'member_agent_binding_not_found': '尚未绑定项目汇报智能体，请先在项目汇报页同步智能体绑定',
       'binding_owner_mismatch': '该汇报智能体不属于当前账号',
       'summary_required': '请填写工作事实后再提交',
       'project_not_found': '项目不存在或已被删除',
-      'report_not_editable': '该汇报已提交，不能再被静默覆盖',
+      'report_not_editable': '该汇报已提交，请查看最新版本',
       'report_sources_empty': '暂无任务、进度、资料或对话输入，无法生成汇报',
       'llm_not_configured': '未配置可用的 AI 模型，无法生成事实汇报',
       'project_agent_binding_not_found': '项目尚未生成汇报智能体，请先同步智能体绑定',
       'project_envelopes_empty': '暂无项目汇总，请先生成项目汇总',
       'report_not_found': '汇报不存在',
     };
-    if (known.containsKey(message)) return known[message]!;
-    if (RegExp(r'^[a-z0-9_:]+$').hasMatch(message)) {
-      return '$fallback（服务端返回异常码：$message）';
+    final translated = known[message];
+    if (translated != null) return translated;
+    final readable = RegExp(r'[\u3400-\u9fff]').hasMatch(message) &&
+        !RegExp(r'[A-Za-z]{3,}|[A-Za-z]+_[A-Za-z]+|#\d+').hasMatch(message);
+    if (cause is AuthException) return readable ? message : '登录已失效，请重新登录';
+    if (cause is ValidationException) return readable ? message : '请检查填写的内容后重试';
+    if (cause is ApiException) {
+      switch (cause.statusCode) {
+        case 403:
+          return '没有操作权限或已不具备该项目权限';
+        case 404:
+          return readable ? message : '汇报不存在或已被删除';
+        case 502:
+          return 'AI 生成服务暂不可用，请稍后重试';
+      }
     }
-    return message.isNotEmpty ? message : fallback;
+    return readable ? message : fallback;
   }
   return fallback;
 }

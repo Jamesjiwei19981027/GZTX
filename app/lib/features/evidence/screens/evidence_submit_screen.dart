@@ -61,6 +61,8 @@ class _EvidenceSubmitScreenState extends State<EvidenceSubmitScreen> {
 
   String? _nodeTitle;
   int? _nodeId;
+  late bool _requiresNodeChoice = widget.nodeId == null;
+  late bool _checkingNode = widget.nodeId != null;
   List<({int id, String title})> _nodeOptions = const [];
   bool _nodesLoading = false;
   String? _nodesError;
@@ -117,9 +119,29 @@ class _EvidenceSubmitScreenState extends State<EvidenceSubmitScreen> {
   Future<void> _loadNodeTitle() async {
     final nodeId = _nodeId;
     if (nodeId == null) return;
-    final title = await widget.api.loadNodeTitle(nodeId);
-    if (!mounted || title == null) return;
-    setState(() => _nodeTitle = title);
+    Map<String, dynamic>? node;
+    try {
+      node = await widget.api.loadNode(nodeId);
+    } on AppException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+      return;
+    } finally {
+      if (mounted) setState(() => _checkingNode = false);
+    }
+    if (!mounted || node == null) return;
+    if (node['node_type_key'] == 'person' ||
+        (node['project_id'] != null &&
+            node['project_id'] != widget.projectId)) {
+      setState(() {
+        _nodeId = null;
+        _nodeTitle = '选择材料所属事项';
+        _requiresNodeChoice = true;
+      });
+      await _loadNodeOptions();
+      return;
+    }
+    final title = node['title']?.toString().trim() ?? '';
+    if (title.isNotEmpty) setState(() => _nodeTitle = title);
   }
 
   Future<void> _loadNodeOptions() async {
@@ -138,7 +160,9 @@ class _EvidenceSubmitScreenState extends State<EvidenceSubmitScreen> {
           final id = (node['id'] as num?)?.toInt();
           if (id != null && id > 0 && seen.add(id)) {
             final title = node['title']?.toString().trim() ?? '';
-            options.add((id: id, title: title.isEmpty ? '未命名事项' : title));
+            if (node['node_type_key'] != 'person') {
+              options.add((id: id, title: title.isEmpty ? '未命名事项' : title));
+            }
             if (node['children'] is List) visit(node['children'] as List);
           }
         }
@@ -278,7 +302,13 @@ class _EvidenceSubmitScreenState extends State<EvidenceSubmitScreen> {
   }
 
   Future<void> _submit() async {
-    if (_submitting || _uploading || _voiceBusy || _outcome != null) return;
+    if (_submitting ||
+        _uploading ||
+        _voiceBusy ||
+        _checkingNode ||
+        _outcome != null) {
+      return;
+    }
     final summary = _summary.text.trim();
     if (summary.isEmpty) {
       setState(() => _error = '请填写材料说明');
@@ -415,6 +445,7 @@ class _EvidenceSubmitScreenState extends State<EvidenceSubmitScreen> {
     final isDark = isDarkMode(context);
     final canSubmit = _summary.text.trim().isNotEmpty &&
         _nodeId != null &&
+        !_checkingNode &&
         !_submitting &&
         !_uploading &&
         !_voiceBusy &&
@@ -444,7 +475,7 @@ class _EvidenceSubmitScreenState extends State<EvidenceSubmitScreen> {
                           : AppColors.textPrimary,
                     ),
                   ),
-                  if (widget.nodeId == null) ...[
+                  if (_requiresNodeChoice) ...[
                     const SizedBox(height: AppSpacing.sm),
                     if (_nodesLoading)
                       const AppLoading()
@@ -708,7 +739,8 @@ class _EvidenceSubmitScreenState extends State<EvidenceSubmitScreen> {
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
-                  '材料编号 #${_outcome?.packageId ?? 0}',
+                  '提交记录',
+                  key: ValueKey('submitted-evidence-${_outcome?.packageId}'),
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w500,

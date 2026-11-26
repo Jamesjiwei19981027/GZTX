@@ -316,6 +316,19 @@ class _MeNotificationsScreenState extends State<MeNotificationsScreen> {
     );
   }
 
+  Future<void> _pickTime(TextEditingController field, String fallback) async {
+    final parts =
+        (RegExp(r'^\d{2}:\d{2}$').hasMatch(field.text) ? field.text : fallback)
+            .split(':');
+    final value = await showTimePicker(
+        context: context,
+        initialTime:
+            TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1])));
+    if (value == null || !mounted) return;
+    setState(() => field.text =
+        "${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}");
+  }
+
   Widget _quietHoursCard() {
     return MeCard(
       title: '免打扰模式',
@@ -328,13 +341,10 @@ class _MeNotificationsScreenState extends State<MeNotificationsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const MeFieldLabel(label: '开始静音', required: true),
-                  AppTextField(
-                    key: const Key('me-notify-quiet-start'),
-                    controller: _startController,
-                    placeholder: '22:00',
-                    keyboardType: TextInputType.datetime,
-                    clearButtonEnabled: false,
-                  ),
+                  OutlinedButton(
+                      key: const Key('me-notify-quiet-start'),
+                      onPressed: () => _pickTime(_startController, '22:00'),
+                      child: Text(_startController.text)),
                 ],
               ),
             ),
@@ -344,13 +354,10 @@ class _MeNotificationsScreenState extends State<MeNotificationsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const MeFieldLabel(label: '恢复提醒', required: true),
-                  AppTextField(
-                    key: const Key('me-notify-quiet-end'),
-                    controller: _endController,
-                    placeholder: '08:00',
-                    keyboardType: TextInputType.datetime,
-                    clearButtonEnabled: false,
-                  ),
+                  OutlinedButton(
+                      key: const Key('me-notify-quiet-end'),
+                      onPressed: () => _pickTime(_endController, '08:00'),
+                      child: Text(_endController.text)),
                 ],
               ),
             ),

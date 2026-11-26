@@ -34,7 +34,7 @@ const Map<String, String> jobStatusLabels = {
 };
 
 String evidenceKindLabel(String? kind) =>
-    evidenceKindLabels[kind] ?? (kind == null || kind.isEmpty ? '材料' : kind);
+    evidenceKindLabels[kind] ?? '材料';
 
 String evidenceStatusLabel(String? status) =>
     evidenceStatusLabels[status] ?? '未知状态';
@@ -54,8 +54,9 @@ String formatFileSize(int? bytes) {
 /// 单个文件的分类（对齐 `frontend/src/utils/evidenceFiles.ts`）
 String classifyEvidenceFile(String name, String? mimeType) {
   final dot = name.lastIndexOf('.');
-  final extension =
-      dot >= 0 && dot < name.length - 1 ? name.substring(dot + 1).toLowerCase() : '';
+  final extension = dot >= 0 && dot < name.length - 1
+      ? name.substring(dot + 1).toLowerCase()
+      : '';
   if (extension == 'fig' || extension == 'sketch') return 'figma';
   if (extension == 'log') return 'log';
   if (RegExp(r'^(ts|tsx|js|jsx|py|java|go|rs|c|cpp|h|css|html|sql|patch|diff)$')
@@ -90,6 +91,7 @@ class EvidenceFileRef {
     this.mimeType,
     this.sizeBytes,
     this.kind,
+    this.downloadUrl,
   });
 
   final int fileId;
@@ -97,6 +99,8 @@ class EvidenceFileRef {
   final String? mimeType;
   final int? sizeBytes;
   final String? kind;
+
+  final String? downloadUrl;
 
   String get sizeLabel => formatFileSize(sizeBytes);
 
@@ -114,6 +118,7 @@ class EvidenceFileRef {
       mimeType: json['mime_type'] as String?,
       sizeBytes: (json['size_bytes'] as num?)?.toInt(),
       kind: json['kind'] as String?,
+      downloadUrl: json['download_url'] as String?,
     );
   }
 
@@ -136,6 +141,7 @@ class EvidencePackage {
     this.summaryText,
     this.evidenceKind,
     this.submitterUserId,
+    this.submitterName,
     this.files = const [],
     this.submittedAt,
     this.judgedAt,
@@ -152,6 +158,7 @@ class EvidencePackage {
   final String? summaryText;
   final String? evidenceKind;
   final int? submitterUserId;
+  final String? submitterName;
   final List<EvidenceFileRef> files;
   final String? submittedAt;
   final String? judgedAt;
@@ -204,9 +211,8 @@ class EvidencePackage {
       }
     }
     final structured = json['structured'];
-    final kindFromStructured = structured is Map
-        ? structured['evidence_kind'] as String?
-        : null;
+    final kindFromStructured =
+        structured is Map ? structured['evidence_kind'] as String? : null;
     final judgeResult = json['judge_result'] is Map<String, dynamic>
         ? json['judge_result'] as Map<String, dynamic>
         : (json['judge_result'] is Map
@@ -223,6 +229,8 @@ class EvidencePackage {
       status: json['status'] as String?,
       summaryText: json['summary_text'] as String?,
       evidenceKind: (json['evidence_kind'] as String?) ?? kindFromStructured,
+      submitterName:
+          (json['submitter_name'] ?? json['submitter_display_name']) as String?,
       submitterUserId: (json['submitter_user_id'] as num?)?.toInt(),
       files: files,
       submittedAt: json['submitted_at'] as String?,
@@ -356,15 +364,17 @@ class EvidenceDraft {
         if (item is Map<String, dynamic>) {
           files.add(UploadedEvidenceFile.fromJson(item));
         } else if (item is Map) {
-          files.add(UploadedEvidenceFile.fromJson(item.cast<String, dynamic>()));
+          files
+              .add(UploadedEvidenceFile.fromJson(item.cast<String, dynamic>()));
         }
       }
     }
     return EvidenceDraft(
       summary: json['summary'] as String? ?? '',
       files: files,
-      savedAt: DateTime.tryParse(json['saved_at'] as String? ?? '')?.toLocal() ??
-          DateTime.now(),
+      savedAt:
+          DateTime.tryParse(json['saved_at'] as String? ?? '')?.toLocal() ??
+              DateTime.now(),
     );
   }
 }
@@ -512,7 +522,7 @@ class WikiMaterial {
       id: (json['id'] as num?)?.toInt() ?? 0,
       title: (json['title'] as String?)?.trim().isNotEmpty == true
           ? json['title'] as String
-          : '材料 #${json['id']}',
+          : '未命名材料',
       nodeId: (json['node_id'] as num?)?.toInt(),
       status: json['status'] as String?,
       canGenerate: json['can_generate'] == true,

@@ -90,6 +90,16 @@ class _InboxScreenState extends State<InboxScreen> {
     }
   }
 
+  String? _projectName(CollabNotification item) {
+    final name = item.payload['project_name']?.toString().trim();
+    if (name != null && name.isNotEmpty) return name;
+    final id = int.tryParse(item.payload['project_id'].toString());
+    for (final p in context.authStateOrNull?.projects ?? []) {
+      if (p.id == id) return p.name;
+    }
+    return null;
+  }
+
   Future<void> _markAllRead() async {
     final controller = _inbox;
     if (controller == null) return;
@@ -280,6 +290,12 @@ class _InboxScreenState extends State<InboxScreen> {
                               for (final item in controller.items)
                                 NotificationTile(
                                   item: item,
+                                  projectName: _projectName(item),
+                                  onProcess:
+                                      notificationDestination(item) != null ||
+                                              item.requiresReply
+                                          ? () => _openNotification(item)
+                                          : null,
                                   onTap: () => _openNotification(item),
                                   onDetails: () =>
                                       _openNotification(item, details: true),

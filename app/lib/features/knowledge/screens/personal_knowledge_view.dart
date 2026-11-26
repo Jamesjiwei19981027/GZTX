@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../design/design.dart';
 import '../controllers/personal_knowledge_controller.dart';
@@ -53,10 +54,16 @@ class _PersonalKnowledgeViewState extends State<PersonalKnowledgeView> {
   Future<void> _openEditor({PersonalKnowledgeEntry? entry}) async {
     await showAppBottomSheet<void>(
       context: context,
-      isDismissible: false,
-      enableDrag: false,
+      isDismissible: true,
+      enableDrag: true,
       builder: (_) => EntryEditorSheet(
         entry: entry,
+        onAsk: entry == null
+            ? null
+            : () => context.pushNamed('knowledge-chat', queryParameters: {
+                  'noteId': entry.id.toString(),
+                  'projectId': controller.projectId.toString()
+                }),
         companyId: widget.companyId,
         projectId: controller.projectId,
         recorder: widget.recorder,
@@ -94,8 +101,8 @@ class _PersonalKnowledgeViewState extends State<PersonalKnowledgeView> {
     }
     await showAppBottomSheet<void>(
       context: context,
-      isDismissible: false,
-      enableDrag: false,
+      isDismissible: true,
+      enableDrag: true,
       builder: (_) => SuggestionSheet(
         suggestions: suggestions,
         titleOf: (id) => controller.entryTitleOf(id) ?? '已删除的笔记',
@@ -107,8 +114,8 @@ class _PersonalKnowledgeViewState extends State<PersonalKnowledgeView> {
   Future<void> _openLinkEditor() async {
     await showAppBottomSheet<void>(
       context: context,
-      isDismissible: false,
-      enableDrag: false,
+      isDismissible: true,
+      enableDrag: true,
       builder: (_) => ListenableBuilder(
         listenable: controller,
         builder: (context, _) => LinkEditorSheet(

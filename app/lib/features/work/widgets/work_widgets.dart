@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/errors/app_error.dart';
 import '../../../design/design.dart';
@@ -395,7 +396,7 @@ class WorkTaskTile extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            if (onToggle != null)
+            if (onToggle != null && !task.isAxisLocked)
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: onToggle,
@@ -497,24 +498,7 @@ class WorkTaskMeta extends StatelessWidget {
             ),
           ),
         WorkPriorityBadge(priority: task.priority),
-        if (task.isAxisLocked)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: isDark
-                  ? AppColors.darkSurfaceVariant
-                  : AppColors.surfaceVariant,
-              borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-            ),
-            child: Text(
-              '人轴',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textSecondaryOf(isDark),
-              ),
-            ),
-          ),
+        if (task.isAxisLocked) WorkResponsibilityLink(task: task),
         if (task.categoryName != null && task.categoryName!.isNotEmpty)
           Text(
             task.categoryName!,
@@ -526,6 +510,29 @@ class WorkTaskMeta extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: muted),
           ),
       ],
+    );
+  }
+}
+
+class WorkResponsibilityLink extends StatelessWidget {
+  const WorkResponsibilityLink({super.key, required this.task});
+  final WorkTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = task.nodeRoute;
+    if (path == null) {
+      return Text('责任链',
+          style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textSecondaryOf(isDarkMode(context))));
+    }
+    return TextButton.icon(
+      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+      onPressed: () => context.push(path),
+      icon: const Icon(Icons.account_tree_outlined, size: 16),
+      label: const Text('责任链 · 查看节点'),
     );
   }
 }
@@ -584,9 +591,8 @@ class WorkTrendChart extends StatelessWidget {
           maxValue: maxValue,
           trackColor:
               isDark ? AppColors.darkSurfaceVariant : AppColors.borderLight,
-          createdColor: AppColors.textSecondaryOf(isDark),
-          completedColor:
-              isDark ? AppColors.darkTextTertiary : AppColors.textDisabled,
+          createdColor: AppColors.primary,
+          completedColor: AppColors.success,
           currentColor: Theme.of(context).colorScheme.primary,
         ),
         child: const SizedBox.expand(),

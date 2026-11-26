@@ -73,10 +73,7 @@ class _AxisRootScreenState extends State<AxisRootScreen> {
 
   void _syncProject(AuthState? auth, {bool force = false}) {
     if (auth == null) return;
-    final projects = auth.projects;
-    final candidate = widget.initialProjectId ??
-        auth.currentProject?.id ??
-        (projects.isNotEmpty ? projects.first.id : null);
+    final candidate = widget.initialProjectId ?? auth.currentProject?.id;
     if (candidate == null) {
       if (_controller != null) {
         _controller!.dispose();
@@ -137,7 +134,12 @@ class _AxisRootScreenState extends State<AxisRootScreen> {
       labelOf: (p) => p.name,
     );
     if (project == null) return;
+    if (!mounted) return;
     auth.selectProject(project);
+    if (widget.initialProjectId != null && GoRouter.maybeOf(context) != null) {
+      context.replace('/axis?projectId=${project.id}&overview=${_controller?.tab == AxisViewTab.overview}');
+      return;
+    }
     setState(() => _syncProject(auth, force: true));
   }
 
@@ -343,10 +345,8 @@ class _AxisRootScreenState extends State<AxisRootScreen> {
     _auth = auth ?? _auth;
 
     if (auth != null) {
-      final expected = widget.initialProjectId ??
-          auth.currentProject?.id ??
-          (auth.projects.isNotEmpty ? auth.projects.first.id : null);
-      if (expected != null && expected != _projectId) {
+      final expected = widget.initialProjectId ?? auth.currentProject?.id;
+      if (expected != _projectId) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _syncProject(auth);
         });
@@ -368,6 +368,17 @@ class _AxisRootScreenState extends State<AxisRootScreen> {
     }
 
     final controller = _controller;
+    if (auth != null && auth.currentProject == null && widget.initialProjectId == null) {
+      return AppScaffold(
+        title: '人轴',
+        body: AppEmptyState(
+          title: '选择项目查看人轴',
+          description: '每个项目都有独立的成员分工和责任事项。',
+          actionLabel: '选择项目',
+          onAction: () => _pickProject(auth),
+        ),
+      );
+    }
     if (controller == null || controller.loading) {
       return AppScaffold(
         title: '人轴',

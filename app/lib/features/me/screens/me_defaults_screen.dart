@@ -93,6 +93,7 @@ class _MeDefaultsScreenState extends State<MeDefaultsScreen> {
       await _api.saveUiPrefs(
         taskDefaultPriority: _priority,
         taskDefaultCategoryId: _categoryId,
+        clearDefaultCategory: _categoryId == null,
       );
       if (!mounted) return;
       setState(() {
@@ -159,6 +160,10 @@ class _MeDefaultsScreenState extends State<MeDefaultsScreen> {
                             ? '当前账号还没有任务分类，仅保存优先级；分类在「工作」中创建后可再次设置'
                             : '新任务默认归入所选分类',
                         children: [
+                          _optionRow(
+                              title: '无默认分类',
+                              selected: _categoryId == null,
+                              onTap: () => setState(() => _categoryId = null)),
                           if (_categories.isEmpty)
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 8),

@@ -21,12 +21,14 @@ class MeDeleteAccountScreen extends StatefulWidget {
     this.authState,
     this.appearance,
     this.exporter,
+    this.exportOnly = false,
   });
 
   final MeApi? api;
   final AuthState? authState;
   final MeAppearanceController? appearance;
   final MeDataExporter? exporter;
+  final bool exportOnly;
 
   @override
   State<MeDeleteAccountScreen> createState() => _MeDeleteAccountScreenState();
@@ -36,6 +38,10 @@ class _MeDeleteAccountScreenState extends State<MeDeleteAccountScreen> {
   final _passwordController = TextEditingController();
   final _keywordController = TextEditingController();
 
+  final _code = TextEditingController();
+  bool _emailMode = false;
+  bool _sendingCode = false;
+  bool _codeSent = false;
   bool _loading = true;
   Object? _loadError;
   MePrivacySummary? _privacy;
@@ -46,9 +52,35 @@ class _MeDeleteAccountScreenState extends State<MeDeleteAccountScreen> {
   MeApi get _api => resolveMeApi(context, widget.api);
   AuthState? get _auth => resolveMeAuthState(context, widget.authState);
 
+  bool get _confirmed {
+    final word = _keywordController.text.trim();
+    return word.toUpperCase() == meDeleteKeyword || word == '注销';
+  }
+
   bool get _canSubmit =>
-      _passwordController.text.isNotEmpty &&
-      _keywordController.text.trim() == meDeleteKeyword;
+      (_emailMode
+          ? _codeSent && RegExp(r'^\d{6}$').hasMatch(_code.text.trim())
+          : _passwordController.text.isNotEmpty) &&
+      _confirmed;
+
+  Future<void> _sendCode() async {
+    setState(() {
+      _sendingCode = true;
+      _errorMessage = null;
+    });
+    try {
+      await _api.sendDeletionCode();
+      if (!mounted) return;
+      setState(() => _codeSent = true);
+      showAppToast(context, '验证码已发送至账号绑定邮箱');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _errorMessage = '验证码发送失败：${meErrorMessage(e)}');
+      }
+    } finally {
+      if (mounted) setState(() => _sendingCode = false);
+    }
+  }
 
   @override
   void initState() {
@@ -58,6 +90,7 @@ class _MeDeleteAccountScreenState extends State<MeDeleteAccountScreen> {
 
   @override
   void dispose() {
+    _code.dispose();
     _passwordController.dispose();
     _keywordController.dispose();
     super.dispose();
@@ -140,7 +173,9 @@ class _MeDeleteAccountScreenState extends State<MeDeleteAccountScreen> {
     try {
       await _api.deleteAccount(
         password: _passwordController.text,
-        confirmation: meDeleteKeyword,
+        // 旧版服务仅识别 DELETE；使用中文可防止旧版忽略邮箱验证码。
+        confirmation: _emailMode ? '注销' : meDeleteKeyword,
+        emailCode: _emailMode ? _code.text.trim() : null,
       );
       if (!mounted) return;
       showAppToast(context, '账号已注销', type: ToastType.success);
@@ -163,7 +198,7 @@ class _MeDeleteAccountScreenState extends State<MeDeleteAccountScreen> {
     return MeScreenAppearance(
       controller: widget.appearance,
       child: AppScaffold(
-        title: '注销账号',
+        title: widget.exportOnly ? '数据导出' : '注销账号',
         body: _loading
             ? const MeLoadingState(message: '正在读取隐私数据概览…')
             : MeKeyboardSafeBody(
@@ -180,7 +215,9 @@ class _MeDeleteAccountScreenState extends State<MeDeleteAccountScreen> {
                       ),
                     MeCard(
                       title: '我的数据概览',
-                      footer: '注销前请先导出需要保留的数据；已产生的任务与协作记录保留在所属项目中',
+                      footer: widget.exportOnly
+                          ? '导出后可通过系统分享保存文件'
+                          : '注销前请先导出需要保留的数据',
                       children: [
                         for (final entry
                             in (_privacy?.storedData ?? const {}).entries)
@@ -206,122 +243,156 @@ class _MeDeleteAccountScreenState extends State<MeDeleteAccountScreen> {
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    Container(
-                      padding: const EdgeInsets.all(AppSpacing.cardPadding),
-                      decoration: BoxDecoration(
-                        color:
-                            isDark ? AppColors.darkSurface : AppColors.surface,
-                        borderRadius:
-                            BorderRadius.circular(AppSpacing.radiusLg),
-                        border: Border.all(color: AppColors.danger, width: 1),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(AppSpacing.sm),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF3D1414)
-                                      : AppColors.dangerLight,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const AppIcon(
-                                  'alert',
-                                  size: 18,
-                                  color: AppColors.danger,
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              const Expanded(
-                                child: Text(
-                                  '永久注销此账号',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w500,
+                    if (!widget.exportOnly)
+                      Container(
+                        padding: const EdgeInsets.all(AppSpacing.cardPadding),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppColors.darkSurface
+                              : AppColors.surface,
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusLg),
+                          border: Border.all(color: AppColors.danger, width: 1),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(AppSpacing.sm),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF3D1414)
+                                        : AppColors.dangerLight,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const AppIcon(
+                                    'alert',
+                                    size: 18,
                                     color: AppColors.danger,
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          Text(
-                            '账号将被停用、无法再登录。请确认以下影响：',
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.5,
-                              color: isDark
-                                  ? AppColors.darkTextSecondary
-                                  : AppColors.textSecondary,
+                                const SizedBox(width: AppSpacing.sm),
+                                const Expanded(
+                                  child: Text(
+                                    '永久注销此账号',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.danger,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          for (final item in const [
-                            '已产生的任务与协作记录保留在所属项目中',
-                            '已签发的登录会话凭证将失效',
-                            '需要保留的数据请在注销前导出',
-                          ])
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                '• $item',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  height: 1.5,
-                                  color: isDark
-                                      ? AppColors.darkTextSecondary
-                                      : AppColors.textSecondary,
+                            const SizedBox(height: AppSpacing.sm),
+                            Text(
+                              '账号将被停用、无法再登录。请确认以下影响：',
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.5,
+                                color: isDark
+                                    ? AppColors.darkTextSecondary
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            for (final item in const [
+                              '已产生的任务与协作记录保留在所属项目中',
+                              '已签发的登录会话凭证将失效',
+                              '需要保留的数据请在注销前导出',
+                            ])
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  '• $item',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.5,
+                                    color: isDark
+                                        ? AppColors.darkTextSecondary
+                                        : AppColors.textSecondary,
+                                  ),
                                 ),
                               ),
-                            ),
-                          if (_errorMessage != null) ...[
+                            if (_errorMessage != null) ...[
+                              const SizedBox(height: AppSpacing.md),
+                              MeBanner(
+                                message: _errorMessage!,
+                                tone: MeTone.danger,
+                              ),
+                            ],
                             const SizedBox(height: AppSpacing.md),
-                            MeBanner(
-                              message: _errorMessage!,
-                              tone: MeTone.danger,
+                            AppSegmentedControl<bool>(
+                                segments: const {
+                                  false: '密码确认',
+                                  true: '邮箱验证码确认'
+                                },
+                                selectedValue: _emailMode,
+                                onValueChanged: (v) => setState(() {
+                                      _emailMode = v;
+                                      _errorMessage = null;
+                                    })),
+                            const SizedBox(height: AppSpacing.sm),
+                            if (_emailMode) ...[
+                              AppTextField(
+                                  key: const Key('me-delete-code'),
+                                  controller: _code,
+                                  label: '邮箱验证码',
+                                  placeholder: '输入 6 位验证码',
+                                  keyboardType: TextInputType.number,
+                                  onChanged: (_) => setState(() {})),
+                              TextButton(
+                                  onPressed: _sendingCode || _submitting
+                                      ? null
+                                      : _sendCode,
+                                  child: const Text('发送注销验证码')),
+                            ] else ...[
+                              const MeFieldLabel(
+                                label: '输入当前账号密码',
+                                required: true,
+                              ),
+                              AppTextField(
+                                key: const Key('me-delete-password'),
+                                controller: _passwordController,
+                                placeholder: '请输入密码进行身份核验',
+                                obscureText: true,
+                                onChanged: (_) => setState(() {}),
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.md),
+                            const MeFieldLabel(
+                              label: '键入确认词',
+                              required: true,
+                              helper: '输入“注销”或 DELETE（大小写均可）',
+                            ),
+                            AppTextField(
+                              key: const Key('me-delete-keyword'),
+                              controller: _keywordController,
+                              placeholder: '注销',
+                              errorText:
+                                  _keywordController.text.trim().isNotEmpty &&
+                                          !_confirmed
+                                      ? '请输入“注销”或 DELETE'
+                                      : null,
+                              onChanged: (_) => setState(() {}),
+                            ),
+                            const SizedBox(height: AppSpacing.lg),
+                            AppButton(
+                              label: '永久注销此账号',
+                              variant: AppButtonVariant.danger,
+                              isFullWidth: true,
+                              size: AppButtonSize.lg,
+                              isLoading: _submitting,
+                              onPressed:
+                                  _canSubmit && !_submitting && !_exporting
+                                      ? _submit
+                                      : null,
                             ),
                           ],
-                          const SizedBox(height: AppSpacing.md),
-                          const MeFieldLabel(
-                            label: '输入当前账号密码',
-                            required: true,
-                          ),
-                          AppTextField(
-                            key: const Key('me-delete-password'),
-                            controller: _passwordController,
-                            placeholder: '请输入密码进行身份核验',
-                            obscureText: true,
-                            onChanged: (_) => setState(() {}),
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          const MeFieldLabel(
-                            label: '键入确认词',
-                            required: true,
-                            helper: '必须输入大写字母 $meDeleteKeyword 确认',
-                          ),
-                          AppTextField(
-                            key: const Key('me-delete-keyword'),
-                            controller: _keywordController,
-                            placeholder: meDeleteKeyword,
-                            onChanged: (_) => setState(() {}),
-                          ),
-                          const SizedBox(height: AppSpacing.lg),
-                          AppButton(
-                            label: '永久注销此账号',
-                            variant: AppButtonVariant.danger,
-                            isFullWidth: true,
-                            size: AppButtonSize.lg,
-                            isLoading: _submitting,
-                            onPressed: _canSubmit && !_submitting && !_exporting
-                                ? _submit
-                                : null,
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -334,7 +405,7 @@ class _MeDeleteAccountScreenState extends State<MeDeleteAccountScreen> {
       'tasks' => '任务数据',
       'profile' => '个人资料',
       'notification_preferences' => '通知偏好',
-      _ => key,
+      _ => '其他数据',
     };
   }
 

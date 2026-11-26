@@ -103,7 +103,7 @@ class DirectConversation {
   final String? lastMessageBody;
   final DateTime? lastMessageAt;
 
-  /// 与网页版 MobileMessageScreens.tsx 一致：标题优先取会话标题，其次成员名，最后会话编号
+  /// 与网页版 MobileMessageScreens.tsx 一致：标题优先取会话标题，其次成员名，无资料时显示通用会话名
   String get displayTitle => displayTitleFor(null);
 
   /// 会话名：私聊列表里不显示自己，只显示对方（多人时用顿号连接）。
@@ -117,7 +117,7 @@ class DirectConversation {
     if (others.isNotEmpty) return others.join('、');
     final names = members.map((m) => m.name).where((n) => n.trim().isNotEmpty);
     if (names.isNotEmpty) return names.join('、');
-    return '会话 #$id';
+    return '未命名会话';
   }
 
   factory DirectConversation.fromJson(Map<String, dynamic> json) {
@@ -420,9 +420,12 @@ class CollabNotification {
     return CollabNotification(
       id: _asInt(json['id']),
       templateKey: _asString(json['template_key']),
-      payload: json['payload'] is Map
-          ? Map<String, dynamic>.from(json['payload'] as Map)
-          : const {},
+      payload: {
+        if (json['project_name'] != null) 'project_name': json['project_name'],
+        if (json['project_id'] != null) 'project_id': json['project_id'],
+        if (json['payload'] is Map)
+          ...Map<String, dynamic>.from(json['payload'] as Map),
+      },
       bodyText: _asString(json['body_text']),
       read: _asBool(json['read']),
       senderName: sender is Map ? (sender['name'] as String?) : null,

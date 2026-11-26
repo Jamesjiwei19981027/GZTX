@@ -150,24 +150,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final controller = _controller;
     if (controller == null) return;
     final text = _text.text;
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty || controller.sending) return;
+    _text.clear();
     final ok = await controller.send(text);
     if (!mounted) return;
-    if (ok) {
-      _text.clear();
-    } else if (controller.sendError != null) {
+    if (!ok && controller.sendError != null) {
       showAppToast(context, controller.sendError!, type: ToastType.error);
     }
   }
 
-  Future<void> _retrySend() async {
+  Future<void> _retrySend(String text) async {
     final controller = _controller;
     if (controller == null) return;
-    final text = controller.failedText;
-    final ok = await controller.retryFailedSend();
-    if (!mounted || text == null) return;
+    final ok = await controller.retryFailedSend(text);
+    if (!mounted) return;
     if (ok) {
-      _text.clear();
       showAppToast(context, '消息已重新发送');
     } else if (controller.sendError != null) {
       showAppToast(context, controller.sendError!, type: ToastType.error);
@@ -358,21 +355,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       actionLabel: '重试',
                       onAction: () => controller.load(silent: true),
                     ),
-                  if (controller.sendError != null)
-                    _banner(
-                      context,
-                      message: controller.failedText != null
-                          ? '发送失败：${controller.sendError}'
-                          : controller.sendError!,
-                      actionLabel:
-                          controller.failedText != null ? '重试发送' : null,
-                      onAction:
-                          controller.failedText != null ? _retrySend : null,
-                      onDismiss: () {
-                        controller.dismissFailedSend();
-                        controller.clearSendError();
-                      },
-                    ),
+                  for (final failed in controller.failedMessages)
+                    _banner(context,
+                        message: '发送失败：$failed',
+                        actionLabel: '重试发送',
+                        onAction: controller.sending
+                            ? null
+                            : () => _retrySend(failed), onDismiss: () {
+                      controller.dismissFailedSend(failed);
+                      controller.clearSendError();
+                    }),
+                  if (controller.failedMessages.isEmpty &&
+                      controller.sendError != null)
+                    _banner(context,
+                        message: controller.sendError!,
+                        onDismiss: controller.clearSendError),
                   Expanded(child: _messageArea(context, controller)),
                   ChatInputBar(
                     controller: _text,

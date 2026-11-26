@@ -22,9 +22,7 @@ class AttachmentPickerException implements Exception {
 
 /// 附件选择端口。
 ///
-/// 真正的系统文件选择/拍照需要 `file_picker`、`image_picker` 依赖，
-/// 属于共享改动，已写入回传报告的共享改动申请；本任务只定义端口并提供
-/// 明确的不可用实现，绝不静默失败或伪造数据。
+/// 正式安装包调用系统文件选择器与相机。
 abstract class AttachmentPicker {
   Future<PickedAttachment?> pickFile();
 
@@ -44,13 +42,13 @@ class UnavailableAttachmentPicker implements AttachmentPicker {
   @override
   Future<PickedAttachment?> pickFile() async => throw AttachmentPickerException(
         AttachmentPickerIssue.unavailable,
-        '当前安装包尚未集成系统文件选择组件，暂时无法添加附件（已提交共享改动申请）。'
+        '暂时无法选择文件。'
         '可先用文字材料提交。',
       );
 
   @override
   Future<PickedAttachment?> pickImage() async => throw AttachmentPickerException(
         AttachmentPickerIssue.unavailable,
-        '当前安装包尚未集成拍照与相册组件，暂时无法选择图片（已提交共享改动申请）。',
+        '暂时无法选择图片，请稍后重试。',
       );
 }

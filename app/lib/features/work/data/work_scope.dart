@@ -41,9 +41,9 @@ class TaskScope {
 
   String describe(String? projectName) => isPersonal
       ? '任务所属范围：个人私有待办（跨项目总览可见）'
-      : '任务所属范围：项目【${projectName ?? '项目 #$projectId'}】';
+      : '任务所属范围：项目【${projectName ?? '所属项目'}】';
 
-  String get shortLabel => isPersonal ? '归属：个人待办事项' : '归属：项目 #$projectId';
+  String get shortLabel => isPersonal ? '归属：个人待办事项' : '归属：项目待办';
 }
 
 /// 任务工作区范围（对应网页 `TaskWorkspaceScope`）。
@@ -125,10 +125,9 @@ List<WorkTask> filterTaskWorkspace(
     return switch (scope) {
       TaskWorkspaceScope.pending => true,
       TaskWorkspaceScope.today => task.dueDate == today,
-      TaskWorkspaceScope.overdue =>
-        task.dueDate != null &&
-            task.dueDate!.isNotEmpty &&
-            task.dueDate!.compareTo(today) < 0,
+      TaskWorkspaceScope.overdue => task.dueDate != null &&
+          task.dueDate!.isNotEmpty &&
+          task.dueDate!.compareTo(today) < 0,
       TaskWorkspaceScope.all => true,
     };
   }).toList();
@@ -204,9 +203,8 @@ int countByStatus(List<WorkTask> tasks, int status) =>
   final today = TaskTime.todayKey(now);
   return (
     pending: tasks.where((task) => task.status == 0 || task.status == 1).length,
-    dueToday: tasks
-        .where((task) => !task.isDone && task.dueDate == today)
-        .length,
+    dueToday:
+        tasks.where((task) => !task.isDone && task.dueDate == today).length,
     overdue: tasks
         .where((task) =>
             !task.isDone &&

@@ -42,8 +42,7 @@ class VoiceRecorderException implements Exception {
 
 /// 录音端口。
 ///
-/// 真实录音依赖 `record` 插件与系统麦克风权限声明，属于共享改动，
-/// 已写入回传报告的共享改动申请；本任务只定义端口与不可用实现。
+/// 正式安装包使用系统麦克风录音。
 /// 单次最长 2 分钟，与网页版一致（由具体实现负责截断）。
 abstract class VoiceRecorder {
   /// 开始录音；权限被拒时抛 [VoiceRecorderException]
@@ -71,14 +70,13 @@ class UnavailableVoiceRecorder implements VoiceRecorder {
   @override
   Future<void> start() async => throw VoiceRecorderException(
         VoiceRecorderIssue.unavailable,
-        '当前安装包尚未集成录音组件，暂时无法语音输入（已提交共享改动申请）。'
-        '可直接输入文字。',
+        '暂时无法录音，请输入文字。',
       );
 
   @override
   Future<VoiceRecording> stop() async => throw VoiceRecorderException(
         VoiceRecorderIssue.unavailable,
-        '当前安装包尚未集成录音组件，暂时无法语音输入。',
+        '暂时无法录音，请输入文字。',
       );
 
   @override

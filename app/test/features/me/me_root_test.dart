@@ -11,7 +11,8 @@ void main() {
     MeTestHarness.useTallSurface(tester);
     final harness = await MeTestHarness.create(isAdmin: false);
     await tester.pumpWidget(
-      harness.wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
+      harness
+          .wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
     );
     await tester.pumpAndSettle();
 
@@ -31,12 +32,17 @@ void main() {
     MeTestHarness.useTallSurface(tester);
     final harness = await MeTestHarness.create(isAdmin: true);
     await tester.pumpWidget(
-      harness.wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
+      harness
+          .wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('管理员'), findsOneWidget);
     expect(find.text('企业集成与管理'), findsOneWidget);
+    expect(find.text('通知渠道配置'), findsNothing);
+    await tester.ensureVisible(find.text('企业服务配置'));
+    await tester.tap(find.text('企业服务配置'));
+    await tester.pumpAndSettle();
     expect(find.text('通知渠道配置'), findsOneWidget);
     expect(find.text('AI 模型配置'), findsOneWidget);
     expect(find.text('模型密钥配置'), findsOneWidget);
@@ -53,7 +59,8 @@ void main() {
     harness.helper.whenGet('/companies/1', '服务异常', statusCode: 500);
 
     await tester.pumpWidget(
-      harness.wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
+      harness
+          .wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
     );
     await tester.pumpAndSettle();
 
@@ -68,6 +75,10 @@ void main() {
     });
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
+    expect(find.text('通知渠道配置'), findsNothing);
+    await tester.ensureVisible(find.text('企业服务配置'));
+    await tester.tap(find.text('企业服务配置'));
+    await tester.pumpAndSettle();
     expect(find.text('通知渠道配置'), findsOneWidget);
   });
 
@@ -77,7 +88,8 @@ void main() {
     harness.helper.whenGet('/users/me', '服务异常', statusCode: 500);
 
     await tester.pumpWidget(
-      harness.wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
+      harness
+          .wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
     );
     await tester.pumpAndSettle();
 
@@ -96,7 +108,8 @@ void main() {
     harness.helper.whenPost('/auth/logout', {'ok': true});
 
     await tester.pumpWidget(
-      harness.wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
+      harness
+          .wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
     );
     await tester.pumpAndSettle();
 
@@ -123,14 +136,16 @@ void main() {
     MeTestHarness.useTallSurface(tester);
     final harness = await MeTestHarness.create(withCompany: false);
     await tester.pumpWidget(
-      harness.wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
+      harness
+          .wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('成员'), findsOneWidget);
     expect(find.text('通知渠道配置'), findsNothing);
     // 无企业时不请求 /companies 权限
-    expect(harness.helper.history.any((r) => r.url.path == '/companies/1'), isFalse);
+    expect(harness.helper.history.any((r) => r.url.path == '/companies/1'),
+        isFalse);
   });
 
   testWidgets('界面偏好读取失败时首页仍可用，并提示原因', (tester) async {
@@ -139,7 +154,8 @@ void main() {
     harness.helper.whenGet('/users/me/ui-prefs', '服务异常', statusCode: 500);
 
     await tester.pumpWidget(
-      harness.wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
+      harness
+          .wrap(MeRootScreen(api: harness.api, authState: harness.authState)),
     );
     await tester.pumpAndSettle();
 

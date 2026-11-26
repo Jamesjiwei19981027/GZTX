@@ -147,6 +147,28 @@ class _WorkTaskDetailScreenState extends State<WorkTaskDetailScreen> {
     }
   }
 
+  Future<void> _toggleSubtask(ChecklistItem item) async {
+    final task = _task;
+    if (task == null || _busy || task.isAxisLocked) return;
+    final checklist = [
+      for (final entry in task.checklist)
+        entry == item ? entry.copyWith(completed: !entry.completed) : entry
+    ];
+    setState(() => _busy = true);
+    try {
+      final updated = await _api!.updateTask(
+          task.id, {'checklist': checklist.map((i) => i.toJson()).toList()});
+      if (mounted && _task?.id == task.id) setState(() => _task = updated);
+    } catch (error) {
+      if (mounted) {
+        showAppToast(context, describeError(error).message,
+            type: ToastType.error);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _delete() async {
     final task = _task;
     if (task == null) return;
@@ -296,13 +318,10 @@ class _WorkTaskDetailScreenState extends State<WorkTaskDetailScreen> {
                               color: AppColors.textSecondaryOf(isDark),
                             ),
                           ),
-                          if (_task!.projectNodeId != null)
+                          if (_task!.nodeRoute != null)
                             TextButton(
-                              onPressed: () => context
-                                  .push('/axis/node/${_task!.projectNodeId}'),
-                              child: Text(
-                                '前往责任节点 #${_task!.projectNodeId}',
-                              ),
+                              onPressed: () => context.push(_task!.nodeRoute!),
+                              child: const Text('前往责任节点'),
                             ),
                         ],
                       ),
@@ -340,13 +359,14 @@ class _WorkTaskDetailScreenState extends State<WorkTaskDetailScreen> {
                       children: [
                         _propertyRow('截止时间', _task!.dueText),
                         if (_task!.isRecurring)
-                          _propertyRow('重复规则', _task!.recurrenceRule ?? '周期重复'),
+                          _propertyRow('重复规则', _task!.recurrenceLabel),
                         _propertyRow('执行人员', _task!.assigneeText),
                         _propertyRow(
                             '所属项目',
                             _task!.projectId == null
                                 ? '个人待办'
-                                : _projectLabel(_task!.projectId!)),
+                                : _task!.projectName ??
+                                    _projectLabel(_task!.projectId!)),
                       ],
                     ),
                   ),
@@ -355,47 +375,28 @@ class _WorkTaskDetailScreenState extends State<WorkTaskDetailScreen> {
                     WorkSection(
                       title: '清单项 (${_task!.checklist.length})',
                       padding: EdgeInsets.zero,
-                      child: Column(
-                        children: _task!.checklist
-                            .map(
-                              (item) => Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: AppSpacing.lg,
-                                  vertical: 8,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      item.completed
-                                          ? Icons.check_circle
-                                          : Icons.radio_button_unchecked,
-                                      size: 18,
-                                      color: item.completed
-                                          ? AppColors.success
-                                          : AppColors.textTertiary,
-                                    ),
-                                    const SizedBox(width: AppSpacing.sm),
-                                    Expanded(
-                                      child: Text(
-                                        item.title,
+                      child: Material(
+                          type: MaterialType.transparency,
+                          child: Column(
+                            children: _task!.checklist
+                                .map(
+                                  (item) => CheckboxListTile(
+                                    value: item.completed,
+                                    title: Text(item.title,
                                         style: completedTitleStyle(
-                                          isDark: isDark,
-                                          completed: item.completed,
-                                          base: TextStyle(
-                                            fontSize: 13,
-                                            color: isDark
-                                                ? AppColors.darkTextPrimary
-                                                : AppColors.textPrimary,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            )
-                            .toList(),
-                      ),
+                                            isDark: isDark,
+                                            completed: item.completed,
+                                            base:
+                                                const TextStyle(fontSize: 13))),
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    onChanged: _busy || _task!.isAxisLocked
+                                        ? null
+                                        : (_) => _toggleSubtask(item),
+                                  ),
+                                )
+                                .toList(),
+                          )),
                     ),
                   ],
                   const SizedBox(height: AppSpacing.md),

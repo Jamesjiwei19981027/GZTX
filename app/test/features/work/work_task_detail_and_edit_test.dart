@@ -28,8 +28,19 @@ void main() {
       expect(find.text('核查大额发票真伪'), findsOneWidget);
       expect(find.text('编辑'), findsOneWidget);
       expect(find.text('完成'), findsOneWidget);
+      await tester.ensureVisible(find.text('核查大额发票真伪'));
+      await tester.tap(find.text('核查大额发票真伪'));
+      await tester.pumpAndSettle();
+      expect(
+          harness.api.tasks
+              .firstWhere((task) => task.id == 101)
+              .checklist
+              .every((item) => item.completed),
+          isTrue);
+      await tester.scrollUntilVisible(find.text('删除任务'), 200,
+          scrollable: find.byType(Scrollable).first);
       expect(find.text('删除任务'), findsOneWidget);
-
+      await tester.ensureVisible(find.text('查看日程修改记录'));
       // 展开日程修改记录
       expect(find.text('查看日程修改记录'), findsOneWidget);
       await tester.tap(find.text('查看日程修改记录'));
@@ -79,6 +90,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // 点击删除任务
+      await tester.scrollUntilVisible(find.text('删除任务'), 200,
+          scrollable: find.byType(Scrollable).first);
       await tester.tap(find.text('删除任务'));
       await tester.pumpAndSettle();
 
@@ -284,7 +297,8 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final harness = await WorkTestHarness.create();
-      harness.authState.selectProject(const Project(id: 1, name: '项目一', companyId: 1));
+      harness.authState
+          .selectProject(const Project(id: 1, name: '项目一', companyId: 1));
 
       // 任务 555 属于项目 2
       harness.api.tasks.add(WorkTask.fromJson(buildTaskJson(
@@ -303,8 +317,9 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      // 验证范围提示展示为【项目 #2】
-      expect(find.textContaining('项目 #2'), findsOneWidget);
+      // 验证缺少项目名称时仍保留正确归属，界面不展示内部编号
+      expect(find.text('所属项目'), findsOneWidget);
+      expect(find.textContaining('项目 #2'), findsNothing);
     });
 
     testWidgets('编辑任务时保留结构化重复规则（保留 interval 等属性）', (tester) async {
@@ -385,7 +400,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('每年重复'), findsOneWidget);
 
-      // 验证 702 打开正常，未崩溃，显示“自定义 (biweekly)”
+      // 验证 702 打开正常，未崩溃，显示“自定义周期”
       await tester.pumpWidget(harness.wrap(
         WorkTaskEditScreen(
           taskId: 702,
@@ -394,7 +409,7 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('自定义 (biweekly)'), findsOneWidget);
+      expect(find.text('自定义周期'), findsOneWidget);
     });
 
     testWidgets('新建任务支持传入 initialStatus 并继承对应初始状态', (tester) async {
@@ -429,7 +444,8 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
 
       // 验证创建出来的任务 status 是 1
-      final created = harness.api.tasks.firstWhere((t) => t.title == '从进行中列新建的任务');
+      final created =
+          harness.api.tasks.firstWhere((t) => t.title == '从进行中列新建的任务');
       expect(created.status, 1);
     });
 
@@ -442,6 +458,7 @@ void main() {
       final harness = await WorkTestHarness.create();
       await tester.pumpWidget(harness.wrap(
         WorkTaskEditScreen(
+          initialDate: '2026-11-27',
           api: harness.api,
           authState: harness.authState,
         ),
@@ -460,8 +477,17 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
 
       expect(harness.api.lastCreatedBody?['linked_readonly'], isFalse);
+      final saved = harness.api.lastCreatedBody!;
+      final reminder = (saved['reminders'] as List).single;
+      expect(
+          DateTime.parse(saved['due_date'])
+              .difference(DateTime.parse(reminder['remind_at'])),
+          const Duration(minutes: 15));
+      expect(reminder['remind_type'], 0);
+      expect(reminder['notify_channels'], contains('app'));
 
-      final created = harness.api.tasks.firstWhere((t) => t.title == '新创建的可编辑项目任务');
+      final created =
+          harness.api.tasks.firstWhere((t) => t.title == '新创建的可编辑项目任务');
       expect(created.linkedReadonly, isFalse);
       expect(created.isAxisLocked, isFalse);
 

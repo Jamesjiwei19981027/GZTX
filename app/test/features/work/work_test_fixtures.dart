@@ -234,7 +234,8 @@ List<ProjectMember> sampleProjectMembers() => const [
     ];
 
 /// 项目进度简介。
-ProjectProgressSummary sampleProjectProgress({int projectId = 1, String? projectName}) =>
+ProjectProgressSummary sampleProjectProgress(
+        {int projectId = 1, String? projectName}) =>
     ProjectProgressSummary(
       projectId: projectId,
       projectName: projectName ?? '示例企业协作项目',
@@ -361,7 +362,8 @@ class MockWorkApi extends Fake implements WorkApi {
     lastCreatedBody = Map<String, dynamic>.from(body);
     final title = (body['title'] as String?)?.trim() ?? '';
     if (title.isEmpty) {
-      throw ValidationException('任务标题不能为空', errors: const {'title': '任务标题不能为空'});
+      throw ValidationException('任务标题不能为空',
+          errors: const {'title': '任务标题不能为空'});
     }
     final created = WorkTask.fromJson(buildTaskJson(
       id: nextTaskId++,
@@ -410,6 +412,12 @@ class MockWorkApi extends Fake implements WorkApi {
       projectId: current.projectId,
       projectNodeId: current.projectNodeId,
       linkedReadonly: current.linkedReadonly,
+      checklist: body.containsKey('checklist')
+          ? List<Map<String, dynamic>>.from(body['checklist'])
+          : current.checklist.map((item) => item.toJson()).toList(),
+      reminders: body.containsKey('reminders')
+          ? List<Map<String, dynamic>>.from(body['reminders'])
+          : current.reminders,
     ));
     tasks[index] = updated;
     return updated;
@@ -419,7 +427,7 @@ class MockWorkApi extends Fake implements WorkApi {
   int uncompleteTaskCallCount = 0;
 
   @override
-  Future<void> completeTask(int id) async {
+  Future<WorkTask?> completeTask(int id) async {
     _checkErrors();
     completeTaskCallCount++;
     final index = tasks.indexWhere((t) => t.id == id);
@@ -427,7 +435,8 @@ class MockWorkApi extends Fake implements WorkApi {
       final current = tasks[index];
       tasks[index] = current.copyWith(status: 2, completedAt: DateTime.now());
       if (current.isRecurring && current.recurrenceRule != null) {
-        final nextId = tasks.fold<int>(0, (max, t) => t.id > max ? t.id : max) + 1;
+        final nextId =
+            tasks.fold<int>(0, (max, t) => t.id > max ? t.id : max) + 1;
         tasks.add(WorkTask.fromJson(buildTaskJson(
           id: nextId,
           title: current.title,
@@ -439,8 +448,10 @@ class MockWorkApi extends Fake implements WorkApi {
           projectId: current.projectId,
           origin: current.origin,
         )));
+        return tasks.last;
       }
     }
+    return null;
   }
 
   @override
@@ -470,6 +481,12 @@ class MockWorkApi extends Fake implements WorkApi {
   }
 
   @override
+  Future<void> purgeTrash({int? taskId}) async {
+    _checkErrors();
+    trash.removeWhere((task) => taskId == null || task.id == taskId);
+  }
+
+  @override
   Future<WorkTask> restoreTask(int id) async {
     _checkErrors();
     final index = trash.indexWhere((t) => t.id == id);
@@ -485,7 +502,7 @@ class MockWorkApi extends Fake implements WorkApi {
   Set<int> batchForeignIds = {};
 
   @override
-  Future<BatchCompleteResult> batchComplete(List<int> ids) async {
+  Future<BatchTaskResult> batchComplete(List<int> ids) async {
     _checkErrors();
     var count = 0;
     var readonly = 0;
@@ -501,39 +518,32 @@ class MockWorkApi extends Fake implements WorkApi {
         }
       }
     }
-    return BatchCompleteResult(completed: count, skippedReadonly: readonly);
+    return BatchTaskResult(count: count, skippedReadonly: readonly);
   }
 
   @override
-  Future<int> batchReschedule(List<int> ids, String dueDate) async {
+  Future<BatchTaskResult> batchReschedule(List<int> ids, String dueDate) async {
     _checkErrors();
     var count = 0;
     for (final id in ids) {
       final index = tasks.indexWhere((t) => t.id == id);
       if (index >= 0) {
-        tasks[index] = WorkTask.fromJson(buildTaskJson(
-          id: tasks[index].id,
-          title: tasks[index].title,
-          description: tasks[index].description,
-          priority: tasks[index].priority,
-          status: tasks[index].status,
-          dueDate: dueDate,
-        ));
+        tasks[index] = tasks[index].copyWith(rescheduledDay: dueDate);
         count++;
       }
     }
-    return count;
+    return BatchTaskResult(count: count);
   }
 
   @override
-  Future<int> batchDelete(List<int> ids) async {
+  Future<BatchTaskResult> batchDelete(List<int> ids) async {
     _checkErrors();
     var count = 0;
     for (final id in ids) {
       await deleteTask(id);
       count++;
     }
-    return count;
+    return BatchTaskResult(count: count);
   }
 
   @override
@@ -674,6 +684,14 @@ class WorkTestHarness {
         GoRoute(
           path: '/',
           builder: (context, state) => child,
+        ),
+        GoRoute(
+          path: '/axis/node/:id',
+          builder: (context, state) => Scaffold(
+              body: Text(state.pathParameters['id'] == '88' &&
+                      state.uri.queryParameters['projectId'] == '1'
+                  ? '责任节点目标页'
+                  : '其他责任节点')),
         ),
         GoRoute(
           path: '/work/tasks',

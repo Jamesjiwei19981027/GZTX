@@ -59,8 +59,9 @@ class ChatController extends ChangeNotifier {
   String? _sendError;
   String? get sendError => _sendError;
 
-  String? _failedText;
-  String? get failedText => _failedText;
+  final List<String> _failedMessages = [];
+  List<String> get failedMessages => List.unmodifiable(_failedMessages);
+  String? get failedText => _failedMessages.firstOrNull;
 
   bool _uploading = false;
   bool get uploading => _uploading;
@@ -160,7 +161,7 @@ class ChatController extends ChangeNotifier {
   }
 
   /// 发送文字；失败时保留内容并可重试
-  Future<bool> send(String text) async {
+  Future<bool> send(String text, {bool retry = false}) async {
     final body = text.trim();
     if (body.isEmpty || _sending) return false;
     _sending = true;
@@ -172,13 +173,13 @@ class ChatController extends ChangeNotifier {
           : await repository.postDirectMessage(scopeId, body);
       if (_disposed) return true;
       _messages = [..._messages, message];
-      _failedText = null;
+      if (retry) _failedMessages.remove(body);
       _state = ChatLoadState.ready;
       return true;
     } catch (error) {
       if (_disposed) return false;
       _sendError = friendlyMessage(error);
-      _failedText = body;
+      if (!retry) _failedMessages.add(body);
       return false;
     } finally {
       _sending = false;
@@ -186,17 +187,17 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  Future<bool> retryFailedSend() async {
-    final text = _failedText;
+  Future<bool> retryFailedSend([String? message]) async {
+    final text = message ?? failedText;
     if (text == null || text.isEmpty) return false;
-    return send(text);
+    return send(text, retry: true);
   }
 
   /// 选择并发送文件；不可用时抛出带中文说明的异常由页面提示
   Future<bool> pickAndSendFile() async {
     final picker = this.picker;
     if (picker == null) {
-      throw MessageFilePickerException('当前环境未提供文件选择能力（已提交共享改动申请）。');
+      throw MessageFilePickerException('无法打开文件选择器，请重试。');
     }
     if (_uploading) return false;
     final picked = await picker.pickFile();
@@ -281,9 +282,9 @@ class ChatController extends ChangeNotifier {
     _safeNotify();
   }
 
-  void dismissFailedSend() {
-    if (_failedText == null) return;
-    _failedText = null;
+  void dismissFailedSend([String? message]) {
+    if (_failedMessages.isEmpty) return;
+    _failedMessages.remove(message ?? failedText);
     _safeNotify();
   }
 }

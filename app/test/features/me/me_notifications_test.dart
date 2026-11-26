@@ -66,21 +66,19 @@ void main() {
     expect(find.textContaining('保存失败'), findsOneWidget);
   });
 
-  testWidgets('免打扰时间格式非法时前端拦截，不发起请求', (tester) async {
+  testWidgets('取消时间选择保持原值，不发起请求', (tester) async {
     MeTestHarness.useTallSurface(tester);
     final harness = await pumpScreen(tester);
     harness.helper.whenPut('/users/me', MeTestHarness.userJson);
     final before =
         harness.helper.history.where((r) => r.method == 'PUT').length;
 
-    await tester.enterText(
-      find.byKey(const Key('me-notify-quiet-start')),
-      '99:99',
-    );
-    await tester.tap(find.text('保存免打扰时段'));
+    await tester.tap(find.byKey(const Key('me-notify-quiet-start')));
     await tester.pumpAndSettle();
-
-    expect(find.text('免打扰时间格式应为 HH:mm，例如 22:00'), findsOneWidget);
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+    Navigator.of(tester.element(find.byType(TimePickerDialog))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('22:00'), findsOneWidget);
     expect(
       harness.helper.history.where((r) => r.method == 'PUT').length,
       before,
@@ -92,14 +90,16 @@ void main() {
     final harness = await pumpScreen(tester);
     harness.helper.whenPut('/users/me', MeTestHarness.userJson);
 
-    await tester.enterText(
-      find.byKey(const Key('me-notify-quiet-start')),
-      '23:30',
-    );
-    await tester.enterText(
-      find.byKey(const Key('me-notify-quiet-end')),
-      '07:15',
-    );
+    Future<void> choose(String key, TimeOfDay value) async {
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.byType(TimePickerDialog))).pop(value);
+      await tester.pumpAndSettle();
+    }
+
+    await choose(
+        'me-notify-quiet-start', const TimeOfDay(hour: 23, minute: 30));
+    await choose('me-notify-quiet-end', const TimeOfDay(hour: 7, minute: 15));
     await tester.tap(find.text('保存免打扰时段'));
     await tester.pumpAndSettle();
 

@@ -2,7 +2,6 @@
 ///
 /// 对应网页 `MobileTrashScreen` 与 `components/views/TrashView.tsx`：
 /// 软删任务分页列表、30 天保留提示、逐条恢复。
-/// 后端未提供「彻底删除」接口（只有定时清理），因此不提供该入口。
 library;
 
 import 'package:flutter/material.dart';
@@ -10,6 +9,8 @@ import 'package:provider/provider.dart';
 
 import '../../../core/auth/auth_provider.dart';
 import '../../../core/auth/auth_state.dart';
+import '../../../core/auth/project_label.dart';
+import '../../../core/errors/app_error.dart';
 import '../../../core/time/time_utils.dart';
 import '../../../design/design.dart';
 import '../data/work_api.dart';
@@ -38,6 +39,7 @@ class _WorkTrashScreenState extends State<WorkTrashScreen> {
   bool _loading = true;
   Object? _error;
   int? _restoringId;
+  bool _purging = false;
   final Set<int> _restored = {};
 
   WorkApi get _api => widget.api ?? WorkApi(context.read<AuthState>().api);
@@ -60,6 +62,12 @@ class _WorkTrashScreenState extends State<WorkTrashScreen> {
       final result =
           await _api.listTrash(page: page, pageSize: widget.pageSize);
       if (!mounted) return;
+      if (page > 1 && result.items.isEmpty) {
+        await _load((result.totalPages > 0 && result.totalPages < page)
+            ? result.totalPages
+            : page - 1);
+        return;
+      }
       setState(() {
         _items = result.items;
         _page = result.page;
@@ -95,12 +103,47 @@ class _WorkTrashScreenState extends State<WorkTrashScreen> {
     }
   }
 
+  Future<void> _purge([WorkTask? task]) async {
+    if (_purging || _restoringId != null) return;
+    final accepted = await showAppConfirmDialog(
+        context: context,
+        isDestructive: true,
+        title: task == null ? '清空回收站？' : '彻底删除任务？',
+        message: task == null
+            ? '回收站中的全部任务将永久删除，无法恢复。'
+            : '「${task.title}」将永久删除，无法恢复。',
+        confirmLabel: task == null ? '清空' : '彻底删除');
+    if (!accepted || !mounted) return;
+    setState(() => _purging = true);
+    try {
+      await _api.purgeTrash(taskId: task?.id);
+      if (!mounted) return;
+      showAppToast(context, task == null ? '回收站已清空' : '任务已彻底删除',
+          type: ToastType.success);
+      await _load(task == null ? 1 : _page);
+    } catch (error) {
+      if (!mounted) return;
+      final message =
+          error is ApiException && {404, 405}.contains(error.statusCode)
+              ? '当前服务暂不支持彻底删除，任务仍可在回收站中恢复。'
+              : describeError(error).message;
+      showAppToast(context, message, type: ToastType.error);
+    } finally {
+      if (mounted) setState(() => _purging = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = isDarkMode(context);
     return AppScaffold(
       title: '回收站',
       actions: [
+        if (_items.isNotEmpty)
+          TextButton(
+              onPressed:
+                  _purging || _restoringId != null ? null : () => _purge(),
+              child: const Text('清空')),
         IconButton(
           tooltip: '刷新',
           onPressed: () => _load(_page),
@@ -170,7 +213,7 @@ class _WorkTrashScreenState extends State<WorkTrashScreen> {
               )
             else ...[
               Text(
-                '软删事项（共 $_total 项）',
+                '已删除任务（共 $_total 项）',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
@@ -189,7 +232,19 @@ class _WorkTrashScreenState extends State<WorkTrashScreen> {
                         task: _items[i],
                         restoring: _restoringId == _items[i].id,
                         restored: _restored.contains(_items[i].id),
-                        onRestore: () => _restore(_items[i]),
+                        onRestore: _purging || _restoringId != null
+                            ? null
+                            : () => _restore(_items[i]),
+                        onPurge: _purging || _restoringId != null
+                            ? null
+                            : () => _purge(_items[i]),
+                        projectLabel: _items[i].projectName ??
+                            (_items[i].projectId == null
+                                ? '个人待办'
+                                : projectLabelFor(
+                                    widget.authState ??
+                                        context.read<AuthState?>(),
+                                    _items[i].projectId!)),
                       ),
                       if (i < _items.length - 1)
                         const Divider(height: 0.5, thickness: 0.5),
@@ -234,12 +289,16 @@ class _TrashRow extends StatelessWidget {
     required this.restoring,
     required this.restored,
     required this.onRestore,
+    required this.onPurge,
+    required this.projectLabel,
   });
 
   final WorkTask task;
   final bool restoring;
   final bool restored;
-  final VoidCallback onRestore;
+  final VoidCallback? onRestore;
+  final VoidCallback? onPurge;
+  final String projectLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -265,10 +324,11 @@ class _TrashRow extends StatelessWidget {
                     height: 1.3,
                   ),
                 ),
+                Text('原归属：$projectLabel', style: const TextStyle(fontSize: 12)),
                 const SizedBox(height: 4),
                 Text(
                   task.deletedAt == null
-                      ? '已软删除'
+                      ? '已删除'
                       : '删除时间: ${formatDisplayDateTime(task.deletedAt)}',
                   style: const TextStyle(
                     fontSize: 12,
@@ -279,6 +339,10 @@ class _TrashRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
+          IconButton(
+              tooltip: '彻底删除',
+              icon: const Icon(Icons.delete_forever_outlined, size: 20),
+              onPressed: onPurge),
           AppButton(
             label: restored ? '已恢复' : (restoring ? '恢复中…' : '恢复'),
             size: AppButtonSize.sm,

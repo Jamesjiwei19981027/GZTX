@@ -41,6 +41,7 @@ class _WorkStatisticsScreenState extends State<WorkStatisticsScreen> {
   TaskTrend? _trend;
   List<WorkTask> _tasks = const [];
   bool _loading = true;
+  bool _showAllTrend = false;
   Object? _error;
   int _token = 0;
 
@@ -119,7 +120,10 @@ class _WorkStatisticsScreenState extends State<WorkStatisticsScreen> {
 
   void _selectPeriod(String period) {
     if (period == _period) return;
-    setState(() => _period = period);
+    setState(() {
+      _period = period;
+      _showAllTrend = false;
+    });
     _load();
   }
 
@@ -161,9 +165,7 @@ class _WorkStatisticsScreenState extends State<WorkStatisticsScreen> {
             (name: assignee.displayName, total: 0, completed: 0);
         final name = current.name.isNotEmpty
             ? current.name
-            : (assignee.displayName.isNotEmpty
-                ? assignee.displayName
-                : '成员 #${assignee.userId}');
+            : (assignee.displayName.isNotEmpty ? assignee.displayName : '项目成员');
         map[assignee.userId] = (
           name: name,
           total: current.total + 1,
@@ -198,6 +200,7 @@ class _WorkStatisticsScreenState extends State<WorkStatisticsScreen> {
                 'week': '本周',
                 'month': '本月',
                 'quarter': '本季度',
+                'year': '全年',
               },
               selectedValue: _period,
               onValueChanged: _selectPeriod,
@@ -324,13 +327,9 @@ class _WorkStatisticsScreenState extends State<WorkStatisticsScreen> {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _dotLabel('新增', AppColors.textSecondaryOf(isDark)),
+                        _dotLabel('新增', AppColors.primary),
                         const SizedBox(width: AppSpacing.sm),
-                        _dotLabel(
-                            '完成',
-                            isDark
-                                ? AppColors.darkTextTertiary
-                                : AppColors.textDisabled),
+                        _dotLabel('完成', AppColors.success),
                       ],
                     ),
                     child: (_trend?.series ?? const <TrendPoint>[]).isEmpty
@@ -339,8 +338,8 @@ class _WorkStatisticsScreenState extends State<WorkStatisticsScreen> {
                             children: [
                               WorkTrendChart(series: _trend!.series),
                               const SizedBox(height: AppSpacing.sm),
-                              for (final point
-                                  in _trend!.series.reversed.take(10))
+                              for (final point in _trend!.series.reversed.take(
+                                  _showAllTrend ? _trend!.series.length : 10))
                                 Padding(
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 4),
@@ -359,6 +358,11 @@ class _WorkStatisticsScreenState extends State<WorkStatisticsScreen> {
                                     ],
                                   ),
                                 ),
+                              if (_trend!.series.length > 10)
+                                TextButton(
+                                    onPressed: () => setState(
+                                        () => _showAllTrend = !_showAllTrend),
+                                    child: Text(_showAllTrend ? '收起' : '展开全部')),
                             ],
                           ),
                   ),

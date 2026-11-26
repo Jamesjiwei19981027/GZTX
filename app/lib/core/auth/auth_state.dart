@@ -144,6 +144,7 @@ class AuthState extends ChangeNotifier {
 
       // 读取本机记住的上次所选项目，项目列表加载后优先恢复
       _rememberedProjectId = await _readRememberedProjectId();
+      _allProjectsSelected = _rememberedProjectId == 0;
 
       // 3. 获取项目列表
       _projectLoadSeq++;
@@ -257,6 +258,23 @@ class AuthState extends ChangeNotifier {
     }
   }
 
+  /// 创建返回的数据可比列表更新得更早。仅合并到发起创建的会话和企业。
+  bool selectCreatedProject(Project project, {required int userId, required int companyId}) {
+    if (_currentUser?.id != userId || _currentCompany?.id != companyId ||
+        (project.companyId != null && project.companyId != companyId)) {
+      return false;
+    }
+    for (final existing in _projects) {
+      if (existing.id == project.id) {
+        selectProject(existing);
+        return true;
+      }
+    }
+    _projects = [..._projects, project];
+    selectProject(project);
+    return true;
+  }
+
   /// 切换当前选中的项目
   void selectProject(Project project) {
     if (_currentProject?.id == project.id && !_allProjectsSelected) return;
@@ -296,6 +314,8 @@ class AuthState extends ChangeNotifier {
   }
 
   void selectAllProjects() {
+    _rememberedProjectId = 0;
+    _writeRememberedProjectId(0);
     _allProjectsSelected = true;
     _currentProject = null;
     notifyListeners();

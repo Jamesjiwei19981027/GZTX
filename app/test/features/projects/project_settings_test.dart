@@ -18,13 +18,13 @@ void main() {
           tester, const ProjectSettingsScreen(projectId: 11));
 
       expect(find.text('项目设置'), findsOneWidget);
-      expect(find.text('项目负责人 (PM)'), findsOneWidget);
-      expect(find.text('独立沙箱安全隔离'), findsOneWidget);
+      expect(find.descendant(of: find.widgetWithText(AppListTile, '当前角色'), matching: find.text('项目负责人')), findsOneWidget);
+      expect(find.text('成员按本项目权限查看与协作'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('归档此项目'), 200);
       expect(find.text('危险操作区'), findsOneWidget);
       expect(find.text('归档此项目'), findsOneWidget);
-      await tester.scrollUntilVisible(find.textContaining('需先把 PM 转让'), 100);
-      expect(find.textContaining('需先把 PM 转让'), findsOneWidget);
+      await tester.scrollUntilVisible(find.textContaining('需先将负责人职责转交'), 100);
+      expect(find.textContaining('需先将负责人职责转交'), findsOneWidget);
       expect(find.text('退出项目'), findsNothing);
     });
 
@@ -42,7 +42,7 @@ void main() {
 
       expect(find.text('项目成员'), findsOneWidget);
       expect(
-        find.text('你没有归档权限。归档需要项目负责人 (PM)、企业管理员或具备管理授权的受托管理人。'),
+        find.text('你没有归档权限。归档需要项目负责人、企业管理员或具备管理授权的受托管理人。'),
         findsOneWidget,
       );
       expect(find.text('归档此项目'), findsNothing);

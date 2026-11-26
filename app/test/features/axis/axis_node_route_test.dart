@@ -127,7 +127,7 @@ void main() {
     await tester.ensureVisible(find.text('提交材料'));
     await tester.tap(find.text('提交材料'));
     await tester.pumpAndSettle();
-    expect(find.text('submit:2:102'), findsOneWidget);
+    expect(find.text('submit:2:null'), findsOneWidget);
 
     router.pop();
     await tester.pumpAndSettle();
@@ -143,7 +143,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('提交新证据材料'));
     await tester.pumpAndSettle();
-    expect(find.text('submit:2:102'), findsOneWidget);
+    expect(find.text('submit:2:null'), findsOneWidget);
   });
 
   testWidgets('进度页的提交材料入口沿用详情页解析出的项目', (tester) async {
@@ -165,7 +165,7 @@ void main() {
     await tester.ensureVisible(find.text('提交材料'));
     await tester.tap(find.text('提交材料'));
     await tester.pumpAndSettle();
-    expect(find.text('submit:2:102'), findsOneWidget);
+    expect(find.text('submit:2:null'), findsOneWidget);
   });
 
   testWidgets('同一路由换节点 ID 时重新加载，不保留旧节点数据', (tester) async {
@@ -211,6 +211,6 @@ void main() {
     await tester.ensureVisible(find.text('提交材料'));
     await tester.tap(find.text('提交材料'));
     await tester.pumpAndSettle();
-    expect(find.text('submit:2:102'), findsOneWidget);
+    expect(find.text('submit:2:null'), findsOneWidget);
   });
 }

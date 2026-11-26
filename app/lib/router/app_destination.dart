@@ -33,6 +33,8 @@ AppDestination? notificationDestination(CollabNotification item) {
   final project = id('project_id');
   final query = {if (project != null) 'projectId': project};
   switch (item.templateKey) {
+    case 'evidence.pending_review':
+    case 'evidence.awaiting_review':
     case 'evidence.adopted':
     case 'evidence.rejected':
       final package = id('package_id');
@@ -46,6 +48,7 @@ AppDestination? notificationDestination(CollabNotification item) {
           ? null
           : AppDestination('axis-progress',
               pathParameters: {'id': node}, queryParameters: query);
+    case 'agent.report.reviewed':
     case 'agent.report.submitted':
       final report = id('report_id');
       return report == null || project == null
@@ -53,12 +56,23 @@ AppDestination? notificationDestination(CollabNotification item) {
           : AppDestination('ai-report-detail', queryParameters: {
               ...query,
               'reportId': report,
-              'fromManager': '1'
+              if (item.templateKey == 'agent.report.submitted')
+                'fromManager': '1'
             });
+    case 'report.policy.reminder':
+      return project == null
+          ? null
+          : AppDestination('ai-report-create', queryParameters: query);
     case 'project.report.aggregated':
+    case 'project.report.published':
       return project == null
           ? null
           : AppDestination('ai-project-aggregate', queryParameters: query);
+    case 'task.reminder':
+      final task = id('task_id');
+      return task == null
+          ? const AppDestination('work-tasks')
+          : AppDestination('work-task-detail', pathParameters: {'id': task});
     case 'auth.welcome':
       return const AppDestination('work-root');
     default:

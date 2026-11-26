@@ -45,7 +45,10 @@ void main() {
     final helper = MockApiClientHelper();
     final catalog = wikiCatalogJson(
       pages: [wikiPageJson(revision: 1)],
-      materials: [wikiMaterialJson()],
+      materials: [
+        wikiMaterialJson(),
+        wikiMaterialJson(id: 92, title: '第二份采纳材料')
+      ],
     );
     helper.whenGet('/projects/3/llm-wiki', catalog);
     helper.whenPost('/projects/3/llm-wiki/drafts', {'id': 5});
@@ -62,14 +65,16 @@ void main() {
     ];
 
     await tester.tap(find.text('生成知识草稿'));
-    await settle(tester);
-    await settle(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('第二份采纳材料').last);
+    await tester.pumpAndSettle();
 
     final post = helper.history.lastWhere(
       (record) =>
-          record.method == 'POST' && record.url.path.endsWith('/llm-wiki/drafts'),
+          record.method == 'POST' &&
+          record.url.path.endsWith('/llm-wiki/drafts'),
     );
-    expect(post.body['package_id'], 91);
+    expect(post.body['package_id'], 92);
     expect(find.text('评审结论草稿'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 3));
@@ -93,7 +98,8 @@ void main() {
 
   testWidgets('检索命中后展示来源与正文', (tester) async {
     final helper = MockApiClientHelper();
-    helper.whenGet('/projects/3/llm-wiki', wikiCatalogJson(pages: [wikiPageJson()]));
+    helper.whenGet(
+        '/projects/3/llm-wiki', wikiCatalogJson(pages: [wikiPageJson()]));
     helper.whenGet(
       '/projects/3/knowledge/search',
       {
@@ -124,7 +130,8 @@ void main() {
     await tester.tap(find.text('检索'));
     await settle(tester);
 
-    expect(find.text('材料 #91'), findsOneWidget);
+    expect(find.byKey(const ValueKey('knowledge-hit-evidence-91')),
+        findsOneWidget);
     expect(
       find.textContaining('员工工作台、管理者汇报与任务详情纳入本次原型验收范围。'),
       findsOneWidget,
@@ -133,7 +140,8 @@ void main() {
 
   testWidgets('材料包命中可点开材料详情，附件命中与知识命中不提供跳转', (tester) async {
     final helper = MockApiClientHelper();
-    helper.whenGet('/projects/3/llm-wiki', wikiCatalogJson(pages: [wikiPageJson()]));
+    helper.whenGet(
+        '/projects/3/llm-wiki', wikiCatalogJson(pages: [wikiPageJson()]));
     // 材料包 id=91；附件文件 id=501 与材料包 id 不同（后端 indexer 用 EvidenceFile.id），
     // 因此附件命中不能拼成 /evidence/package/501 直接跳转。
     helper.whenGet(
@@ -179,30 +187,37 @@ void main() {
     await tester.tap(find.text('检索'));
     await settle(tester);
 
-    expect(find.text('材料 #91'), findsOneWidget);
-    expect(find.text('知识 #12'), findsOneWidget);
-    expect(find.text('材料 #501'), findsOneWidget);
+    expect(find.byKey(const ValueKey('knowledge-hit-evidence-91')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('knowledge-hit-wiki_entry-12')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('knowledge-hit-evidence_file-501')),
+        findsOneWidget);
 
-    await tester.tap(find.text('材料 #91'));
+    await tester.tap(find.byKey(const ValueKey('knowledge-hit-evidence-91')));
     await tester.pumpAndSettle();
     expect(find.text('材料详情 91'), findsOneWidget);
 
     // 返回检索结果，知识命中没有对应页面，点击不跳转
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('材料 #91'), findsOneWidget);
+    expect(find.byKey(const ValueKey('knowledge-hit-evidence-91')),
+        findsOneWidget);
 
-    await tester.tap(find.text('知识 #12'));
+    await tester.tap(find.byKey(const ValueKey('knowledge-hit-wiki_entry-12')));
     await tester.pumpAndSettle();
     expect(find.text('材料详情 12'), findsNothing);
-    expect(find.text('知识 #12'), findsOneWidget);
+    expect(find.byKey(const ValueKey('knowledge-hit-wiki_entry-12')),
+        findsOneWidget);
 
     // 附件命中的 source_id 是文件 ID，不能当成材料包 ID 跳转
-    await tester.tap(find.text('材料 #501'));
+    await tester
+        .tap(find.byKey(const ValueKey('knowledge-hit-evidence_file-501')));
     await tester.pumpAndSettle();
     expect(find.text('材料详情 501'), findsNothing);
     expect(find.text('材料详情 91'), findsNothing);
-    expect(find.text('材料 #501'), findsOneWidget);
+    expect(find.byKey(const ValueKey('knowledge-hit-evidence_file-501')),
+        findsOneWidget);
   });
 
   testWidgets('检索无结果时显示空状态', (tester) async {

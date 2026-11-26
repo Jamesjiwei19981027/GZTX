@@ -194,7 +194,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('邀请新成员加入'), findsOneWidget);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '邀请成员')).onPressed, isNotNull);
     expect(find.text('项目任务待办 · 3'), findsOneWidget);
     expect(find.text('成员 2 人'), findsOneWidget);
   });

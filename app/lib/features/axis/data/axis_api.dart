@@ -322,6 +322,19 @@ class AxisApi {
     return AxisAuditResult.fromJson(_map(data));
   }
 
+  /// 结构化进展沿同一套服务端审核规则进入正式进度账本。
+  Future<String?> submitProgress(int nodeId, {
+    required String status, required String summary, int? percent,
+  }) async {
+    final result = _map(await _client.post('/nodes/$nodeId/evidence', body: {
+      'summary_text': summary,
+      'evidence_kind': 'log',
+      'structured': {'status': status, if (percent != null) 'percent': percent},
+    }));
+    if (result['package_id'] == null) throw ApiException('进展提交结果缺少材料记录');
+    return result['status'] as String?;
+  }
+
   /// 节点进度与最近记录（`GET /nodes/{id}/progress`）。
   Future<AxisProgressSnapshot> fetchProgress(int nodeId) async {
     final data = await _client.get('/nodes/$nodeId/progress');

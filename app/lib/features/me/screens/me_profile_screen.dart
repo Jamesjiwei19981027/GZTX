@@ -35,8 +35,7 @@ class MeProfileScreen extends StatefulWidget {
   final MeAppearanceController? appearance;
   final User? userOverride;
 
-  /// 选图能力注入：底座尚未引入 image_picker（已提交共享改动申请），
-  /// 未注入时点击「更换头像」会明确提示暂不可用，而不是假装上传成功。
+  /// 由个人资料路由提供设备选图器，测试可传入替代实现。
   final Future<MePickedImage?> Function()? pickImage;
 
   @override
@@ -141,7 +140,7 @@ class _MeProfileScreenState extends State<MeProfileScreen> {
     final picker = widget.pickImage;
     if (picker == null) {
       setState(() {
-        _errorMessage = '更换头像需要系统相册/相机权限支持，当前版本尚未接入选图能力，已提交共享改动申请';
+        _errorMessage = '无法打开相册或相机，请检查系统权限后重试';
         _successMessage = null;
       });
       return;

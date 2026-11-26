@@ -114,13 +114,34 @@ class MeApi {
     );
   }
 
+  Future<void> sendDeletionCode() async {
+    final target = (await fetchVerification()).email?.trim() ?? '';
+    if (target.isEmpty) {
+      throw ApiException('请先在账号安全中绑定邮箱');
+    }
+    final result =
+        await _client.post('/users/me/verification/send-code', body: {
+      'channel': 'email',
+      'target': target,
+      'purpose': 'delete_account',
+    });
+    if (result is! Map || result['sent'] != true) {
+      throw ApiException('验证码尚未发出，请稍后重试');
+    }
+  }
+
   Future<void> deleteAccount({
     required String password,
     String confirmation = 'DELETE',
+    String? emailCode,
   }) async {
     await _client.post(
       '/users/me/delete',
-      body: {'password': password, 'confirmation': confirmation},
+      body: {
+        if (emailCode == null) 'password': password,
+        if (emailCode != null) 'email_code': emailCode,
+        'confirmation': confirmation
+      },
     );
   }
 
@@ -148,6 +169,7 @@ class MeApi {
     String? themeMode,
     int? taskDefaultPriority,
     int? taskDefaultCategoryId,
+    bool clearDefaultCategory = false,
   }) async {
     final body = <String, dynamic>{};
     if (language != null) body['language'] = language;
@@ -155,7 +177,7 @@ class MeApi {
     if (taskDefaultPriority != null) {
       body['task_default_priority'] = taskDefaultPriority;
     }
-    if (taskDefaultCategoryId != null) {
+    if (clearDefaultCategory || taskDefaultCategoryId != null) {
       body['task_default_category_id'] = taskDefaultCategoryId;
     }
     final data = await _client.put('/users/me/ui-prefs', body: body);

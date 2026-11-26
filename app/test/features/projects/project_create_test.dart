@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:worktodo_app/design/design.dart';
 import 'package:worktodo_app/features/projects/screens/project_create_screen.dart';
+import 'package:worktodo_app/features/projects/screens/project_overview_screen.dart';
 
 import 'support/projects_test_harness.dart';
 
@@ -35,7 +36,7 @@ void main() {
       );
     });
 
-    testWidgets('创建成功后切换全局当前项目并返回上一页', (tester) async {
+    testWidgets('创建成功后选中新项目并直达概览', (tester) async {
       final harness = ProjectsTestHarness();
       final auth = await harness.bootstrap();
       harness.helper.whenPost(
@@ -55,8 +56,29 @@ void main() {
       expect(createRequest.body, {'name': '新项目', 'company_id': 1});
 
       expect(auth.currentProject?.id, 21);
+      expect(auth.projects.where((project) => project.id == 21), hasLength(1));
       expect(auth.currentProject?.name, '新项目');
+      expect(tester.widget<ProjectOverviewScreen>(find.byType(ProjectOverviewScreen)).projectId, 21);
       expect(find.text('项目「新项目」已创建'), findsOneWidget);
+      resetToastForTesting();
+      await tester.pump();
+    });
+
+    testWidgets('从真实项目创建路由进入新项目的工作台', (tester) async {
+      final harness = ProjectsTestHarness();
+      final auth = await harness.bootstrap();
+      harness.helper.whenPost('/projects', projectJson(id: 21, name: '新项目'));
+      harness.helper.whenGet('/projects/21', projectJson(id: 21, name: '新项目'));
+      harness.helper.whenGet('/projects/21/members', {'items': []});
+      harness.helper.whenGet('/projects/21/tasks', {'items': [], 'total': 0});
+      harness.helper.whenGet('/projects/21/my-permissions', permissionsJson());
+      final router = await harness.pumpApp(tester, location: '/projects/create');
+      await tester.enterText(find.byType(TextFormField).first, '新项目');
+      await tester.tap(find.text('立即创建项目'));
+      await tester.pumpAndSettle();
+      expect(router.currentLocation, '/projects/21');
+      expect(auth.currentProject?.id, 21);
+      expect(find.text('新建待办'), findsOneWidget);
       resetToastForTesting();
       await tester.pump();
     });
@@ -117,7 +139,7 @@ void main() {
       await tester.tap(find.text('确认创建公司'));
       await tester.pumpAndSettle();
 
-      expect(find.text('请输入有效的公司英文代号 (slug)'), findsOneWidget);
+      expect(find.text('请输入有效的英文标识，或留空自动生成'), findsOneWidget);
     });
 
     testWidgets('从新建项目切到创建公司后，填写的公司名称写入公司表单而不是项目表单', (tester) async {
@@ -142,7 +164,6 @@ void main() {
         find.byType(TextFormField).at(0),
         '未来科技实业有限公司',
       );
-      await tester.enterText(find.byType(TextFormField).at(1), 'future-tech');
       await tester.pumpAndSettle();
       await tester.tap(find.text('确认创建公司'));
       await tester.pumpAndSettle();
@@ -151,6 +172,7 @@ void main() {
       final createRequest = harness.helper.history
           .firstWhere((item) => item.method == 'POST');
       expect(createRequest.body['name'], '未来科技实业有限公司');
+      expect(createRequest.body['slug'], matches(RegExp(r'^[a-z][a-z0-9-]+$')));
       resetToastForTesting();
       await tester.pump();
     });

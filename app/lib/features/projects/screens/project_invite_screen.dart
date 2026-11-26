@@ -115,7 +115,7 @@ class _ProjectInviteScreenState extends State<ProjectInviteScreen> {
   @override
   Widget build(BuildContext context) {
     final invite = _invite;
-    final link = invite == null ? null : buildInviteLink(invite.token);
+    final link = invite == null ? null : invite.inviteUrl ?? buildInviteLink(invite.token);
 
     return AppScaffold(
       title: '成员邀请',
@@ -226,10 +226,9 @@ class _ProjectInviteScreenState extends State<ProjectInviteScreen> {
                     ),
                   ],
                   const SizedBox(height: AppSpacing.md),
-                  const InfoBanner(
-                    message: '提示：复制链接后请通过工作邮件或聊天工具发送给同事。系统不会自动往外部邮箱发送未经配置的邮件。',
-                    tone: InfoBannerTone.warning,
-                    icon: 'warning',
+                  InfoBanner(
+                    message: invite.deliveryMessage,
+                    tone: invite.emailStatus == 'sent' ? InfoBannerTone.success : InfoBannerTone.warning,
                   ),
                   const SizedBox(height: AppSpacing.md),
                   AppButton(

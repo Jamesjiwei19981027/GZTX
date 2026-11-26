@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -74,19 +75,21 @@ class EvidenceApi {
   }
 
   /// 责任事项标题；失败时返回 null（不影响主流程，界面回退为“当前责任事项”）
-  Future<String?> loadNodeTitle(int nodeId) async {
+  Future<Map<String, dynamic>?> loadNode(int nodeId) async {
     try {
       final dynamic data = await _client.get('/nodes/$nodeId');
-      if (data is Map<String, dynamic>) {
-        final title = data['title'] as String?;
-        if (title != null && title.trim().isNotEmpty) return title.trim();
-      }
-      return null;
+      return data is Map<String, dynamic> ? data : null;
     } on AuthException {
       rethrow;
     } on AppException {
       return null;
     }
+  }
+
+  Future<String?> loadNodeTitle(int nodeId) async {
+    final node = await loadNode(nodeId);
+    final title = node?['title']?.toString().trim() ?? '';
+    return title.isEmpty ? null : title;
   }
 
   Future<List<EvidencePackage>> listNodeEvidence(int nodeId) async {
@@ -114,13 +117,49 @@ class EvidenceApi {
     return EvidencePackage.fromJson(data.cast<String, dynamic>());
   }
 
+  Future<Uint8List> download(EvidenceFileRef file) async {
+    final base = Uri.parse(_client.baseUrl.endsWith('/')
+        ? _client.baseUrl
+        : '${_client.baseUrl}/');
+    final supplied = file.downloadUrl?.trim();
+    final uri = base.resolve(supplied == null || supplied.isEmpty
+        ? 'evidence/files/${file.fileId}/download'
+        : supplied);
+    final response = await _client.sendRaw(() => http.Request('GET', uri));
+    if (response.statusCode != 200) {
+      throw ApiException(
+          response.statusCode == 403 ? '你没有权限下载此附件' : '附件下载失败，请稍后重试');
+    }
+    return response.bodyBytes;
+  }
+
+  Future<String?> submitterName(EvidencePackage package) async {
+    final provided = package.submitterName?.trim();
+    if (provided != null && provided.isNotEmpty) return provided;
+    if (package.submitterUserId == null) return null;
+    try {
+      final data = await _client.get('/projects/${package.projectId}/members');
+      for (final item in (data is Map ? data['items'] as List? : null) ?? []) {
+        if (item is Map && item['user_id'] == package.submitterUserId) {
+          return (item['display_name'] ?? item['user_name'] ?? item['name'])
+              as String?;
+        }
+      }
+    } on AppException {
+      return null;
+    }
+    return null;
+  }
+
   Future<EvidencePackage> reviewEvidence({
     required int packageId,
     required String decision,
     String? reason,
+    bool forceOverwrite = false,
   }) async {
     final body = <String, dynamic>{
       'decision': decision,
+      if (forceOverwrite) 'force_overwrite': true,
     };
     if (reason != null && reason.trim().isNotEmpty) {
       body['reason'] = reason.trim();

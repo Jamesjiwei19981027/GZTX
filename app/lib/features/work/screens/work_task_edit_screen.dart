@@ -12,6 +12,7 @@ import '../../../core/auth/auth_provider.dart';
 import '../../../core/auth/auth_state.dart';
 import '../../../core/auth/project_label.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/models/project.dart';
 import '../../../design/design.dart';
 import '../../../router/app_destination.dart';
 import '../../me/data/me_api.dart';
@@ -25,6 +26,7 @@ class WorkTaskEditScreen extends StatefulWidget {
     super.key,
     this.taskId,
     this.initialDate,
+    this.initialProjectId,
     this.initialStatus,
     this.api,
     this.authState,
@@ -34,6 +36,7 @@ class WorkTaskEditScreen extends StatefulWidget {
   /// 为空表示新建。
   final int? taskId;
   final String? initialDate;
+  final int? initialProjectId;
   final int? initialStatus;
   final WorkApi? api;
   final AuthState? authState;
@@ -54,21 +57,25 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
   final _descriptionController = TextEditingController();
   final _subtaskController = TextEditingController();
 
-  static const _recurrenceRuleOptions = {
-    'daily': '每天重复',
-    'weekdays': '每个工作日',
-    'weekly': '每周重复',
-    'monthly': '每月重复',
-    'yearly': '每年重复',
-  };
+  Map<String, String> get _currentRecurrenceOptions => {
+        ...WorkTask.recurrenceLabels,
+        if (!WorkTask.recurrenceLabels.containsKey(_recurrenceRule))
+          _recurrenceRule: '自定义周期',
+      };
 
-  Map<String, String> get _currentRecurrenceOptions {
-    final options = Map<String, String>.from(_recurrenceRuleOptions);
-    if (!options.containsKey(_recurrenceRule)) {
-      options[_recurrenceRule] = '自定义 ($_recurrenceRule)';
-    }
-    return options;
-  }
+  static const _reminderChoices = {
+    -1: '不提醒',
+    0: '到期时',
+    15: '提前 15 分钟',
+    60: '提前 1 小时',
+    1440: '提前 1 天',
+  };
+  int _reminderMinutes = 15;
+  bool _reminderChanged = false;
+  String? _originalDue;
+  int? _originalProjectId;
+  int? _createdTaskId;
+  List<Map<String, dynamic>> _originalReminders = const [];
 
   int _priority = 1;
   int _status = 0;
@@ -119,9 +126,10 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
     if (widget.initialStatus != null) {
       _status = widget.initialStatus!;
     }
-    _lastTitleText = _titleController.text;
+    _lastText = _textSnapshot;
     _titleController.addListener(_markDirty);
     _descriptionController.addListener(_markDirty);
+    _subtaskController.addListener(_markDirty);
   }
 
   @override
@@ -147,7 +155,11 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
   void _resetForm() {
     _taskScope = null;
     _members = const [];
-    _lastTitleText = '';
+    _reminderMinutes = 15;
+    _reminderChanged = false;
+    _originalDue = null;
+    _createdTaskId = null;
+    _originalReminders = const [];
     _titleController.text = '';
     _descriptionController.text = '';
     _priority = 1;
@@ -176,15 +188,32 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
     }
   }
 
-  String? _lastTitleText;
+  (String, String, String) get _textSnapshot => (
+        _titleController.text,
+        _descriptionController.text,
+        _subtaskController.text
+      );
+  (String, String, String)? _lastText;
 
-  // 控制器监听在光标、选区变化时也会回调（如进入页面自动聚焦），只有文字真的变了才算修改
   void _markDirty() {
-    final text = _titleController.text;
-    final previous = _lastTitleText;
-    _lastTitleText = text;
-    if (previous == null || previous == text) return;
-    if (!_dirty) setState(() => _dirty = true);
+    final snapshot = _textSnapshot;
+    if (_lastText == snapshot) return;
+    _lastText = snapshot;
+    if (!_loading && !_dirty) setState(() => _dirty = true);
+  }
+
+  void _changeScope(int value) {
+    final scope =
+        TaskScope.normalizeOrPersonal(value == 0 ? null : value.toString());
+    setState(() {
+      _taskScope = scope;
+      _members = const [];
+      _assigneeIds.clear();
+      _membersLoading = false;
+      _membersError = null;
+      _dirty = true;
+    });
+    if (scope.projectId != null) _loadMembers(scope.projectId!);
   }
 
   Future<void> _bootstrap() async {
@@ -193,7 +222,7 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
     } else {
       final token = ++_loadToken;
       _taskScope = TaskScope.normalizeOrPersonal(
-        _auth?.currentProject?.id.toString(),
+        (widget.initialProjectId ?? _auth?.currentProject?.id)?.toString(),
       );
       final projectId = _taskScope?.projectId;
       if (projectId != null) {
@@ -224,13 +253,13 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
     });
     try {
       final members = await _api!.projectMembers(projectId);
-      if (!mounted) return;
+      if (!mounted || _scope.projectId != projectId) return;
       setState(() {
         _members = members;
         _membersLoading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || _scope.projectId != projectId) return;
       setState(() {
         _membersError = error;
         _membersLoading = false;
@@ -252,6 +281,7 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
         projectId: task.projectId,
         origin: task.origin,
       );
+      _taskScope = targetScope;
       if (task.projectId != null) {
         _loadMembers(task.projectId!);
       } else {
@@ -260,7 +290,23 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
 
       setState(() {
         _taskScope = targetScope;
-        _lastTitleText = task.title; // 程序回填不算用户修改
+        _originalProjectId = task.projectId;
+        _originalDue = TaskTime.toApiDueDate(task.dueDate, task.dueTime);
+        _originalReminders = task.reminders;
+        final due = DateTime.tryParse(_originalDue ?? '');
+        final reminder = task.reminders.isEmpty
+            ? null
+            : DateTime.tryParse(
+                task.reminders.first['remind_at']?.toString() ?? '');
+        final offset = due != null && reminder != null
+            ? due.difference(reminder).inMinutes
+            : null;
+        _reminderMinutes = task.reminders.isEmpty
+            ? -1
+            : (task.reminders.length == 1 &&
+                    _reminderChoices.containsKey(offset)
+                ? offset!
+                : -2);
         _titleController.text = task.title;
         _descriptionController.text = task.description ?? '';
         _priority = task.priority;
@@ -305,7 +351,7 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
       firstDate: DateTime(initial.year - 3),
       lastDate: DateTime(initial.year + 6),
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     setState(() {
       _dueDate = TaskTime.localDateKey(picked);
       _dirty = true;
@@ -350,15 +396,14 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
       int.tryParse((_dueTime ?? '09:00').split(':').first) ?? 9,
       int.tryParse((_dueTime ?? '09:00').split(':').last) ?? 0,
     );
-    final picked = await showAppDateTimePicker(
-      context: context,
-      initialDateTime: base,
-      firstDate: DateTime(initial.year - 3),
-      lastDate: DateTime(initial.year + 6),
-    );
-    if (picked == null) return;
+    final picked = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(base),
+        helpText: '选择截止时刻',
+        cancelText: '取消',
+        confirmText: '确定');
+    if (picked == null || !mounted) return;
     setState(() {
-      _dueDate = TaskTime.localDateKey(picked);
       _dueTime =
           '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
       _dirty = true;
@@ -408,6 +453,58 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
     return _recurrenceRule;
   }
 
+  List<Map<String, dynamic>> _remindersFor(String? dueIso) {
+    final due = DateTime.tryParse(dueIso ?? '');
+    if (due == null || _reminderMinutes == -1) return [];
+    if (widget.isEditing &&
+        !_reminderChanged &&
+        _originalReminders.isNotEmpty) {
+      final previousDue = DateTime.tryParse(_originalDue ?? '');
+      final delta =
+          previousDue == null ? Duration.zero : due.difference(previousDue);
+      return [
+        for (final original in _originalReminders)
+          if (DateTime.tryParse(original['remind_at']?.toString() ?? '')
+              case final at?)
+            {
+              'remind_at': at.add(delta).toUtc().toIso8601String(),
+              'remind_type': original['remind_type'] ?? 0,
+              'notify_channels': original['notify_channels']
+            },
+      ];
+    }
+    return [
+      {
+        'remind_at': due
+            .subtract(Duration(minutes: _reminderMinutes))
+            .toUtc()
+            .toIso8601String(),
+        'remind_type': _reminderMinutes == 0 ? 1 : 0,
+        'notify_channels': 'app,web_popup',
+      }
+    ];
+  }
+
+  Future<void> _updateWithReminders(int id, Map<String, dynamic> body) async {
+    try {
+      await _api!.updateTask(id, body);
+    } on ValidationException catch (error) {
+      final reminders = body['reminders'];
+      if (!error.errors.containsKey('task_id') ||
+          reminders is! List ||
+          reminders.isEmpty) {
+        rethrow;
+      }
+      await _api!.updateTask(id, {
+        ...body,
+        'reminders': [
+          for (final reminder in reminders)
+            {...(reminder as Map), 'task_id': id}
+        ],
+      });
+    }
+  }
+
   Future<void> _save() async {
     final title = _titleController.text.trim();
     if (title.isEmpty) {
@@ -427,7 +524,18 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
       'priority': _priority,
       'status': _status,
       'due_date': dueIso,
-      'category_id': _categoryId,
+      if (!widget.isEditing || _reminderChanged || dueIso != _originalDue)
+        'reminders': _remindersFor(dueIso),
+      if (!widget.isEditing || _originalProjectId != _scope.projectId) ...{
+        'project_id': _scope.projectId,
+        'origin': _scope.origin,
+        'linked_readonly': false,
+        if (widget.isEditing) 'project_node_id': null,
+        if (widget.isEditing)
+          'company_id':
+              _scope.projectId == null ? null : _auth?.currentCompany?.id,
+      },
+      if (_categoryId != null) 'category_id': _categoryId,
       'tag_ids': _tags.map((tag) => tag.id).toList(),
       'assignee_user_ids': _assigneeIds.toList(),
       'is_recurring': _recurring,
@@ -436,13 +544,28 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
     };
 
     try {
-      if (widget.isEditing) {
-        await _api!.updateTask(widget.taskId!, body);
+      if (_subtaskController.text.trim().isNotEmpty) {
+        _addSubtask();
+        body['checklist'] = _checklist.map((item) => item.toJson()).toList();
+      }
+      final existingId = widget.taskId ?? _createdTaskId;
+      if (existingId != null) {
+        await _updateWithReminders(existingId, body);
       } else {
-        body['project_id'] = _scope.projectId;
-        body['origin'] = _scope.origin;
-        body['linked_readonly'] = false;
-        await _api!.createTask(body);
+        try {
+          await _api!.createTask(body);
+        } on ValidationException catch (error) {
+          final reminders = body['reminders'];
+          if (!error.errors.containsKey('task_id') ||
+              reminders is! List ||
+              reminders.isEmpty) {
+            rethrow;
+          }
+          // 旧版服务只接受绑定现有任务的提醒。记录成功创建的编号以便设置失败时重试。
+          final task = await _api!.createTask({...body, 'reminders': []});
+          _createdTaskId = task.id;
+          await _updateWithReminders(task.id, {'reminders': reminders});
+        }
       }
       if (!mounted) return;
       setState(() => _dirty = false);
@@ -457,9 +580,11 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
       // 保存失败必须保留用户输入。
       setState(() {
         _saving = false;
-        _formError = error is ValidationException
-            ? error.message
-            : describeError(error).message;
+        _formError = _createdTaskId != null
+            ? '任务已创建，提醒未保存。可再次保存重试。'
+            : error is ValidationException
+                ? error.message
+                : describeError(error).message;
       });
     }
   }
@@ -506,23 +631,17 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
                 color: AppColors.infoContainerOf(isDarkMode(context)),
                 borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
               ),
-              child: Row(
-                children: [
-                  AppIcon('work',
-                      size: 18,
-                      color: AppColors.onInfoContainerOf(isDarkMode(context))),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      _scope.describe(_scopeProjectName),
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: AppColors.onInfoContainerOf(isDarkMode(context)),
-                      ),
-                    ),
-                  ),
-                ],
+              child: _dropdownRow<int>(
+                label: '归属项目',
+                value: _scope.projectId ?? 0,
+                items: {
+                  0: '个人待办',
+                  if (_scope.projectId != null)
+                    _scope.projectId!: _scopeProjectName ?? '所属项目',
+                  for (final project in _auth?.projects ?? const <Project>[])
+                    project.id: project.name,
+                },
+                onChanged: _changeScope,
               ),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -636,6 +755,21 @@ class _WorkTaskEditScreenState extends State<WorkTaskEditScreen> {
                       ),
                     ),
                   ),
+                  _dropdownRow<int>(
+                    label: '提醒时间',
+                    value: _reminderMinutes,
+                    items: {
+                      ..._reminderChoices,
+                      if (_reminderMinutes == -2) -2: '已有自定义提醒'
+                    },
+                    onChanged: (minutes) => setState(() {
+                      _reminderMinutes = minutes;
+                      _reminderChanged = true;
+                      _dirty = true;
+                    }),
+                  ),
+                  if (_dueDate == null && _reminderMinutes >= 0)
+                    const Text('设置截止日期后启用提醒', style: TextStyle(fontSize: 12)),
                   if (_dueDate != null)
                     Align(
                       alignment: Alignment.centerRight,

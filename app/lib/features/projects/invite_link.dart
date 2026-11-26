@@ -38,10 +38,27 @@ String inviteAcceptLocation(String token) {
 final RegExp _inviteTokenPattern = RegExp(r'^[A-Za-z0-9_-]{16,256}$');
 bool isValidInviteToken(String token) => _inviteTokenPattern.hasMatch(token);
 
+/// 从手动输入中识别裸邀请凭证、网页邀请与原生深链接。
+String? parseInviteInput(String input) {
+  final value = input.trim();
+  if (isValidInviteToken(value)) return value;
+  final uri = Uri.tryParse(value);
+  if (uri == null) return null;
+  if (uri.scheme == 'worktodo' && uri.host == 'invite' &&
+      uri.pathSegments.length == 1 && isValidInviteToken(uri.pathSegments.single)) {
+    return uri.pathSegments.single;
+  }
+  if ((uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty) {
+    return readInviteTokenFromQuery(uri.queryParameters) ??
+        readInviteTokenFromQuery(Uri.tryParse(uri.fragment)?.queryParameters ?? const {});
+  }
+  return null;
+}
+
 /// 从深链接查询参数中取出邀请令牌（`?invite=` 或 `?token=`）
 String? readInviteTokenFromQuery(Map<String, String> query) {
   for (final key in const ['token', 'invite']) {
-    final value = query[key]?.trim();
+    final value = query.entries.where((entry) => entry.key.toLowerCase() == key).firstOrNull?.value.trim();
     if (value != null && value.isNotEmpty && isValidInviteToken(value)) {
       return value;
     }

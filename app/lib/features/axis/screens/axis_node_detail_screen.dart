@@ -188,8 +188,10 @@ class _AxisNodeDetailScreenState extends State<AxisNodeDetailScreen> {
   /// 造成草稿和上传落到别的项目（项目隔离）。
   String get _evidenceSubmitLocation {
     final projectId = _projectId;
-    return '/evidence/submit?nodeId=${widget.nodeId}'
-        '${projectId == null ? '' : '&projectId=$projectId'}';
+    return Uri(path: '/evidence/submit', queryParameters: {
+      if (_nodeJson?['node_type_key'] != 'person') 'nodeId': '${widget.nodeId}',
+      if (projectId != null) 'projectId': '$projectId',
+    }).toString();
   }
 
   String get _wikiLocation {
@@ -979,7 +981,7 @@ class _AxisNodeDetailScreenState extends State<AxisNodeDetailScreen> {
           AxisWideAction(
             label: '查看 AI 汇报与材料对照',
             icon: const Icon(Icons.description_outlined),
-            onPressed: () => context.pushNamed('ai-root'),
+            onPressed: () => context.push('/reports/project/contrast?projectId=$_projectId&nodeId=${widget.nodeId}'),
           ),
           if (canEdit) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -1239,6 +1241,11 @@ class _AxisNodeDetailScreenState extends State<AxisNodeDetailScreen> {
             onPressed: _openEvidence,
           ),
           const SizedBox(height: AppSpacing.lg),
+          AxisWideAction(
+            label: '查看 AI 汇报与材料对照',
+            icon: const Icon(Icons.description_outlined),
+            onPressed: () => context.push('/reports/project/contrast?projectId=$_projectId&nodeId=${widget.nodeId}'),
+          ),
           const AxisInfoBanner(
             text: '事项归属人员的责任链；有权限时可编辑事项名称、截止日期与负责人',
           ),
@@ -1332,8 +1339,7 @@ class _PersonTabsState extends State<_PersonTabs> {
                   onPressed: () {
                     final projectId = widget.projectId;
                     context.push(
-                      '/evidence/submit?nodeId=${widget.person.id}'
-                      '${projectId == null ? '' : '&projectId=$projectId'}',
+                      '/evidence/submit${projectId == null ? '' : '?projectId=$projectId'}',
                     );
                   },
                 ),

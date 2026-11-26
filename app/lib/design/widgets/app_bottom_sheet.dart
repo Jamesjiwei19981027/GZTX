@@ -34,15 +34,28 @@ Future<T?> showAppBottomSheet<T>({
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(height: AppSpacing.sm),
-                Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkBorder : AppColors.border,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
+                GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onVerticalDragEnd: enableDrag
+                        ? (event) {
+                            if ((event.primaryVelocity ?? 0) > 0) {
+                              Navigator.of(ctx).maybePop();
+                            }
+                          }
+                        : null,
+                    child: Center(
+                        child: Padding(
+                            padding: const EdgeInsets.only(top: AppSpacing.sm),
+                            child: Container(
+                              width: 36,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppColors.darkBorder
+                                    : AppColors.border,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            )))),
                 if (title != null) ...[
                   Padding(
                     padding: const EdgeInsets.symmetric(
@@ -88,9 +101,11 @@ Future<T?> showAppBottomSheet<T>({
     isDismissible: isDismissible,
     enableDrag: enableDrag,
     isScrollControlled: true,
+    showDragHandle: false,
     backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppSpacing.radiusLg)),
+      borderRadius:
+          BorderRadius.vertical(top: Radius.circular(AppSpacing.radiusLg)),
     ),
     builder: (ctx) => SafeArea(
       child: Column(

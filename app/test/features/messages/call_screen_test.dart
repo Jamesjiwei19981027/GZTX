@@ -81,7 +81,7 @@ void main() {
     expect(createBody['call_type'], 'audio');
     expect(find.text('李四'), findsOneWidget);
     expect(find.text('ICE 节点：2 个服务器可用'), findsOneWidget);
-    expect(find.text('通话会话 #901 已创建'), findsOneWidget);
+    expect(find.text('通话记录已建立'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.call_end_rounded));
     await tester.pumpAndSettle();
@@ -266,7 +266,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('通话会话 #901 已创建'), findsOneWidget);
+    expect(find.text('通话记录已建立'), findsOneWidget);
     expect(calls.where((c) => c == 'POST /calls/sessions/901/end'), isEmpty);
 
     await auth.selectCompany(const Company(id: 2, name: '未来科技'));

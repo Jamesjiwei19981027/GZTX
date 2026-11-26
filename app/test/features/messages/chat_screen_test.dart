@@ -160,12 +160,12 @@ void main() {
     await tester.tap(find.text('发送'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('发送失败：消息服务暂时不可用'), findsOneWidget);
+    expect(find.textContaining('发送失败：这条会失败'), findsOneWidget);
     expect(find.text('重试发送'), findsOneWidget);
     expect(
       tester.widget<EditableText>(find.byType(EditableText)).controller.text,
-      '这条会失败',
-      reason: '发送失败不能吞掉用户输入',
+      isEmpty,
+      reason: '失败原文保留在独立重试条',
     );
 
     helper.whenPost(
@@ -177,6 +177,7 @@ void main() {
         body: '这条会失败',
       ),
     );
+    await tester.enterText(find.byType(EditableText), '下一句还没发');
     await tester.tap(find.text('重试发送'));
     await tester.pumpAndSettle();
 
@@ -185,7 +186,7 @@ void main() {
     expect(find.textContaining('发送失败'), findsNothing);
     expect(
       tester.widget<EditableText>(find.byType(EditableText)).controller.text,
-      isEmpty,
+      '下一句还没发',
     );
 
     await tester.pump(const Duration(seconds: 3));
@@ -442,7 +443,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.textContaining('当前安装包尚未集成系统文件选择组件'),
+      find.textContaining('文件选择器暂不可用'),
       findsOneWidget,
     );
 

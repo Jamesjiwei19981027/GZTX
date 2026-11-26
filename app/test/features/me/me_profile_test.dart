@@ -83,7 +83,7 @@ void main() {
     await tester.tap(find.text('更换头像'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('尚未接入选图能力'), findsOneWidget);
+    expect(find.textContaining('无法打开相册或相机'), findsOneWidget);
     expect(harness.hasRequest('POST', '/users/me/avatar'), isFalse);
   });
 

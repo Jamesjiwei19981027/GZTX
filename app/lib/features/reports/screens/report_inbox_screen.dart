@@ -44,11 +44,15 @@ class _ReportInboxScreenState extends State<ReportInboxScreen> {
   bool _disposed = false;
   bool _synced = false;
 
+  bool? _managerPermission;
   bool _loading = true;
   String? _error;
   bool _networkError = false;
   bool _forbidden = false;
   List<AgentReport> _reports = const [];
+  List<AgentReport>? _projectReports;
+  String? _scopeError;
+  bool _loadingProjectReports = false;
   List<ReportMember> _members = const [];
   List<ReportAgentBinding> _bindings = const [];
   String _scope = 'direct'; // direct | all
@@ -108,23 +112,28 @@ class _ReportInboxScreenState extends State<ReportInboxScreen> {
     }
     setState(() {
       _loading = true;
+      _scope = 'direct';
+      _projectReports = null;
+      _scopeError = null;
+      _loadingProjectReports = false;
       _error = null;
       _networkError = false;
       _forbidden = false;
     });
     try {
-      final results = await Future.wait<Object>([
+      final results = await Future.wait<Object?>([
         _api!.listInbox(),
         _api!.listBindings(projectId),
         _api!.listProjectMembers(projectId),
+        _api!.managerPermission(projectId, userId: _userId),
       ]);
       if (_disposed || version != _version) return;
       setState(() {
         _reports = (results[0] as List<AgentReport>)
-            .where((report) =>
-                report.projectId == null || report.projectId == projectId)
+            .where((report) => report.isInboxDelivery(projectId, _userId))
             .toList(growable: false);
         _bindings = results[1] as List<ReportAgentBinding>;
+        _managerPermission = results[3] as bool?;
         _members = results[2] as List<ReportMember>;
         _loading = false;
       });
@@ -139,14 +148,16 @@ class _ReportInboxScreenState extends State<ReportInboxScreen> {
     }
   }
 
-  bool get _isManager {
-    final hasProjectBinding = _bindings.any(
-      (binding) => binding.isProjectAgent && binding.userId == _userId,
-    );
-    return hasProjectBinding || _reports.isNotEmpty;
-  }
+  bool get _isManager => ReportScope.canManageInbox(context,
+      projectId: _projectId,
+      userId: _userId,
+      permission: _managerPermission,
+      bindings: _bindings,
+      members: _members,
+      inbox: _reports);
 
-  int get _unreadCount => _reports.where((report) => report.isUnread).length;
+  int get _unreadCount =>
+      _scopedReports.where((report) => report.isUnread).length;
 
   ReportMember? _memberOf(int? userId) {
     for (final member in _members) {
@@ -155,13 +166,64 @@ class _ReportInboxScreenState extends State<ReportInboxScreen> {
     return null;
   }
 
+  Future<void> _selectScope(String value) async {
+    setState(() => _scope = value);
+    if (value != 'all' || _projectReports != null || _loadingProjectReports) {
+      return;
+    }
+    final version = _version;
+    setState(() {
+      _loadingProjectReports = true;
+      _scopeError = null;
+    });
+    try {
+      final results = await Future.wait<Object>([
+        _api!.listProjectReports(_projectId),
+        _api!.subordinateUsers(_projectId, _userId),
+      ]);
+      if (!mounted || version != _version) return;
+      final items = results.first as List<AgentReport>;
+      final subordinates = results.last as Set<int>;
+      setState(() => _projectReports = items
+          .where((r) =>
+              r.projectId == _projectId &&
+              r.isSubmitted &&
+              subordinates.contains(r.authorUserId))
+          .toList());
+    } on ApiException catch (cause) {
+      if (!mounted || version != _version) return;
+      if (cause.statusCode == 404 || cause.statusCode == 403) {
+        // The recipient's inbox is the only confirmed scope on older servers.
+        setState(() => _projectReports = const []);
+      } else {
+        setState(() =>
+            _scopeError = reportErrorMessage(cause, fallback: '未能读取全部下属汇报'));
+      }
+    } catch (cause) {
+      if (mounted && version == _version) {
+        setState(() =>
+            _scopeError = reportErrorMessage(cause, fallback: '未能读取全部下属汇报'));
+      }
+    } finally {
+      if (mounted && version == _version) {
+        setState(() => _loadingProjectReports = false);
+      }
+    }
+  }
+
+  List<AgentReport> get _scopedReports {
+    if (_scope == 'direct') {
+      return _reports;
+    }
+    final rows = {
+      for (final row in [...?_projectReports, ..._reports]) row.id: row
+    }.values.toList();
+    rows.sort((a, b) => b.id.compareTo(a.id));
+    return rows;
+  }
+
   List<AgentReport> get _visibleReports {
-    final scoped = _scope == 'direct'
-        ? _reports
-            .where((report) =>
-                report.parentUserId == null || report.parentUserId == _userId)
-            .toList(growable: false)
-        : _reports;
+    final scoped = _scopedReports;
     switch (_filter) {
       case 'unread':
         return scoped
@@ -177,7 +239,10 @@ class _ReportInboxScreenState extends State<ReportInboxScreen> {
   }
 
   Future<void> _open(AgentReport report) async {
-    if (report.isUnread) {
+    if (report.isUnread &&
+        (report.parentUserId == _userId ||
+            report.parentUserId == null &&
+                _reports.any((item) => item.id == report.id))) {
       try {
         await _api!.markRead(report.id);
         if (!mounted) return;
@@ -212,17 +277,17 @@ class _ReportInboxScreenState extends State<ReportInboxScreen> {
   Widget build(BuildContext context) {
     final projectId = ReportScope.projectId(context, widget.projectId);
     if (projectId <= 0) {
-      return const AppScaffold(
-        title: '下属汇报收件箱',
-        body: AppEmptyState(
-          title: '请选择具体项目',
-          description: '汇报按项目隔离，请先切换到具体项目',
-          icon: AppIcon(
-            'folder',
-            size: 18,
-          ),
-        ),
-      );
+      return AppScaffold(
+          title: '下属汇报收件箱',
+          body: Column(children: [
+            ReportProjectBar(
+                projectName: '选择项目',
+                projects: ReportScope.projectOptions(context, widget.projects),
+                onSelect: widget.onSelectProject),
+            const Expanded(
+                child: AppEmptyState(
+                    title: '请选择具体项目', description: '选择项目后即可查看下属汇报。'))
+          ]));
     }
 
     return AppScaffold(
@@ -257,79 +322,90 @@ class _ReportInboxScreenState extends State<ReportInboxScreen> {
         AppSegmentedControl<String>(
           segments: const {'direct': '直属下属', 'all': '全部下属'},
           selectedValue: _scope,
-          onValueChanged: (value) => setState(() => _scope = value),
+          onValueChanged: _selectScope,
         ),
         const SizedBox(height: AppSpacing.md),
-        AppSegmentedControl<String>(
-          segments: {
-            'unread': '未读 $_unreadCount',
-            'all': '全部（${_reports.length}）',
-            'need_evidence': '待补资料',
-          },
-          selectedValue: _filter,
-          onValueChanged: (value) => setState(() => _filter = value),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        if (visible.isEmpty)
-          AppEmptyState(
-            title: _filter == 'unread' ? '暂无待阅汇报' : '当前筛选下暂无汇报',
-            description: _filter == 'unread'
-                ? '所有下属提交的汇报均已阅读完成'
-                : '下属提交汇报后会出现在这里，可按未读或待补资料筛选',
-            icon:
-                const AppIcon('bell', size: 18, color: AppColors.textTertiary),
-          )
-        else
-          ReportCard(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                for (var index = 0; index < visible.length; index++) ...[
-                  if (index > 0)
-                    Divider(
-                      height: 1,
-                      color: isDarkMode(context)
-                          ? AppColors.darkBorder
-                          : AppColors.borderLight,
-                    ),
-                  _reportRow(context, visible[index]),
+        if (_scope == 'all' && _projectReports == null) ...[
+          if (_loadingProjectReports)
+            const Center(child: AppLoading())
+          else
+            ReportErrorView(
+                message: _scopeError ?? '未能读取全部下属汇报',
+                onRetry: () => _selectScope('all')),
+        ] else ...[
+          AppSegmentedControl<String>(
+            segments: {
+              'unread': '未读 $_unreadCount',
+              'all': '全部（${_scopedReports.length}）',
+              'need_evidence': '待补资料',
+            },
+            selectedValue: _filter,
+            onValueChanged: (value) => setState(() => _filter = value),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          if (visible.isEmpty)
+            AppEmptyState(
+              title: _filter == 'unread' ? '暂无待阅汇报' : '当前筛选下暂无汇报',
+              description: _filter == 'unread'
+                  ? '所有下属提交的汇报均已阅读完成'
+                  : '下属提交汇报后会出现在这里，可按未读或待补资料筛选',
+              icon: const AppIcon('bell',
+                  size: 18, color: AppColors.textTertiary),
+            )
+          else
+            ReportCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  for (var index = 0; index < visible.length; index++) ...[
+                    if (index > 0)
+                      Divider(
+                        height: 1,
+                        color: isDarkMode(context)
+                            ? AppColors.darkBorder
+                            : AppColors.borderLight,
+                      ),
+                    _reportRow(context, visible[index]),
+                  ],
                 ],
+              ),
+            ),
+          const SizedBox(height: AppSpacing.lg),
+          const ReportSectionTitle('当前汇报覆盖'),
+          const SizedBox(height: AppSpacing.sm),
+          ReportCard(
+            child: Row(
+              children: [
+                _stat('$expected', '应汇报'),
+                _stat('${_scopedReports.length}', '已提交'),
+                _stat(
+                    '${(expected - _scopedReports.length).clamp(0, expected)}',
+                    '待补充',
+                    warning: true),
               ],
             ),
           ),
-        const SizedBox(height: AppSpacing.lg),
-        const ReportSectionTitle('当前汇报覆盖'),
-        const SizedBox(height: AppSpacing.sm),
-        ReportCard(
-          child: Row(
-            children: [
-              _stat('$expected', '应汇报'),
-              _stat('${_reports.length}', '已提交'),
-              _stat('${(expected - _reports.length).clamp(0, expected)}', '待补充',
-                  warning: true),
-            ],
+          const SizedBox(height: AppSpacing.lg),
+          const ReportInfoBanner(
+            '你与项目智能体会同时收到汇报提醒，已读状态会通过服务端同步到其他设备',
           ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        const ReportInfoBanner(
-          '你与项目智能体会同时收到汇报提醒，已读状态会通过服务端同步到其他设备',
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        AppButton(
-          label: '汇总项目汇报',
-          icon: const AppIcon('ai', size: 18, color: Colors.white),
-          onPressed: () => context.push(
-            '/reports/project/aggregate?projectId=$projectId',
+          const SizedBox(height: AppSpacing.lg),
+          AppButton(
+            label: '汇总项目汇报',
+            icon: const AppIcon('ai', size: 18, color: Colors.white),
+            onPressed: () => context.push(
+              '/reports/project/aggregate?projectId=$projectId',
+            ),
           ),
-        ),
-        const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.xl),
+        ],
       ],
     );
   }
 
   Widget _reportRow(BuildContext context, AgentReport report) {
     final author = _memberOf(report.authorUserId);
-    final name = author?.displayName ?? '成员（编号 ${report.authorUserId ?? '-'}）';
+    final name = author?.displayName ?? '项目成员';
     return InkWell(
       onTap: () => _open(report),
       child: Padding(

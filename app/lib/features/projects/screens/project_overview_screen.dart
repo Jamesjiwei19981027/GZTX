@@ -13,6 +13,7 @@ import '../data/projects_repository.dart';
 import '../models/project_models.dart';
 import '../widgets/project_error_view.dart';
 import '../widgets/project_widgets.dart';
+import '../widgets/project_onboarding.dart';
 import 'project_settings_screen.dart';
 
 class ProjectOverviewScreen extends StatefulWidget {
@@ -42,6 +43,13 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
   int? _tasksTotal;
 
   int _loadSeq = 0;
+  final _overviewScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _overviewScroll.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -78,13 +86,16 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
 
   Future<void> _loadAll() async {
     final seq = ++_loadSeq;
+    final projectId = widget.projectId;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final detail = await _repo.fetchProject(widget.projectId);
-      final members = await _repo.fetchMembers(widget.projectId);
+      final repository = _repo;
+      final detail = await repository.fetchProject(projectId);
+      if (!mounted || seq != _loadSeq) return;
+      final members = await repository.fetchMembers(projectId);
       if (!mounted || seq != _loadSeq) return;
       setState(() {
         _project = detail;
@@ -120,6 +131,7 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
   }
 
   Future<void> _loadTasks(int seq) async {
+    if (!mounted || seq != _loadSeq) return;
     setState(() {
       _tasksLoading = true;
       _tasksError = null;
@@ -142,15 +154,58 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
     }
   }
 
-  void _openProjectScoped(String routeName) {
+  Future<bool> _selectProject() async {
     final project = _project;
+    if (project == null) return false;
     final auth = context.authStateRead;
-    if (project != null) {
-      final matched =
-          auth.projects.where((item) => item.id == project.id).toList();
-      if (matched.isNotEmpty) auth.selectProject(matched.first);
+    final companyId = project.companyId;
+    if (companyId != null && auth.currentCompany?.id != companyId) {
+      final companies = auth.companies.where((item) => item.id == companyId);
+      if (companies.isEmpty || !await auth.selectCompany(companies.first)) {
+        if (mounted) {
+          showAppToast(context, '请先切换到项目所属企业。', type: ToastType.warning);
+        }
+        return false;
+      }
     }
-    context.pushNamed(routeName);
+    if (!mounted || widget.projectId != project.id) return false;
+    if (auth.currentProject?.id == project.id) return true;
+    if (!auth.projects.any((item) => item.id == project.id)) {
+      await auth.refreshProjects();
+    }
+    if (!mounted || widget.projectId != project.id) return false;
+    final matches = auth.projects.where((item) => item.id == project.id);
+    if (matches.isEmpty) {
+      if (mounted) {
+        showAppToast(context, '项目列表尚未同步，请刷新后重试。', type: ToastType.warning);
+      }
+      return false;
+    }
+    auth.selectProject(matches.first);
+    return true;
+  }
+
+  Future<void> _open(String path) async {
+    final projectId = widget.projectId;
+    if (!await _selectProject() || !mounted) return;
+    await context.push(path);
+    if (mounted && widget.projectId == projectId) await _loadAll();
+  }
+
+  Future<void> _openSettings() async {
+    final projectId = widget.projectId;
+    if (!await _selectProject() || !mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ProjectSettingsScreen(projectId: projectId),
+    ));
+    if (mounted && widget.projectId == projectId) await _loadAll();
+  }
+
+  Future<void> _openProjectScoped(String routeName) async {
+    if (!await _selectProject() || !mounted) return;
+    final projectId = widget.projectId;
+    await context.pushNamed(routeName);
+    if (mounted && widget.projectId == projectId) await _loadAll();
   }
 
   @override
@@ -178,28 +233,17 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
                   ),
                 ),
               ),
-        actions: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () async {
-              final projectId = widget.projectId;
-              await Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => ProjectSettingsScreen(projectId: projectId)));
-              if (mounted && projectId == widget.projectId) _loadAll();
-            },
-            child: Semantics(
-              button: true,
-              label: '项目设置',
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 12),
-                child: AppIcon('settings', size: 18),
-              ),
-            ),
-          ),
-        ],
         body: _buildBody(),
       ),
     );
+  }
+
+  void _showOverviewTop() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _overviewScroll.hasClients) {
+        _overviewScroll.jumpTo(_overviewScroll.position.minScrollExtent);
+      }
+    });
   }
 
   Widget _buildBody() {
@@ -239,80 +283,80 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
 
     final canInvite = _permissions?.canInviteMembers ?? false;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.xxxl,
-      ),
-      children: [
-        if (_permissionsError != null) ...[
-          InfoBanner(
-            message:
-                '权限信息加载失败（${projectErrorMessage(_permissionsError!)}），管理入口暂不可用',
-            tone: InfoBannerTone.warning,
-            icon: 'alert',
-          ),
-          const SizedBox(height: AppSpacing.md),
-        ],
-        if (canInvite) ...[
-          _buildInviteEntry(),
-          const SizedBox(height: AppSpacing.lg),
-        ],
-        _buildProjectCard(project),
-        const SizedBox(height: AppSpacing.lg),
-        _buildTasksSection(),
-        const SizedBox(height: AppSpacing.lg),
-        _buildKanbanSection(),
-        const SizedBox(height: AppSpacing.lg),
-        _buildNavigationSection(),
-      ],
-    );
-  }
-
-  Widget _buildInviteEntry() {
-    return InkWell(
-      onTap: () => context.push('/projects/${widget.projectId}/invite'),
-      borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.lg,
+    final auth = context.authStateRead;
+    return Column(children: [
+      SizedBox(
+          height: 54,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: Row(children: [
+              TextButton.icon(
+                  onPressed: project.isArchived
+                      ? null
+                      : () => _open(
+                          '/work/task-edit?projectId=${widget.projectId}'),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('新建待办')),
+              TextButton(
+                  onPressed: canInvite
+                      ? () => _open('/projects/${widget.projectId}/invite')
+                      : null,
+                  child: const Text('邀请成员')),
+              TextButton(
+                  onPressed: () => _open(
+                      '/axis?projectId=${widget.projectId}&overview=true'),
+                  child: const Text('去搭人轴')),
+              TextButton(
+                  onPressed: _openSettings,
+                  child: const Text('项目设置')),
+            ]),
+          )),
+      Expanded(
+          child: ListView(
+        controller: _overviewScroll,
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.xxxl,
         ),
-        decoration: BoxDecoration(
-          color: AppColors.primary,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        ),
-        child: const Row(
-          children: [
-            AppIcon('team', size: 18, color: Colors.white),
-            SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '邀请新成员加入',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white,
-                    ),
-                  ),
-                  SizedBox(height: AppSpacing.xs),
-                  Text(
-                    '添加项目成员，共同推进任务',
-                    style: TextStyle(fontSize: 12, color: Color(0xFFD7E3F7)),
-                  ),
-                ],
-              ),
+        children: [
+          if (_permissionsError != null) ...[
+            InfoBanner(
+              message:
+                  '权限信息加载失败（${projectErrorMessage(_permissionsError!)}），管理入口暂不可用',
+              tone: InfoBannerTone.warning,
+              icon: 'alert',
             ),
-            AppIcon('chevron-right', size: 18, color: Colors.white),
+            const SizedBox(height: AppSpacing.md),
           ],
-        ),
-      ),
-    );
+          ProjectOnboarding(
+            key: ValueKey('guide-${widget.projectId}-$_loadSeq'),
+            api: auth.api,
+            projectId: widget.projectId,
+            companyId: project.companyId,
+            userId: auth.currentUser?.id,
+            hasTask:
+                _tasksLoading || _tasksError != null ? null : _tasks.isNotEmpty,
+            hasTeammate: _members.where((item) => item.isActive).length > 1,
+            canInvite: canInvite,
+            isAdmin: auth.companies.any((company) =>
+                company.id == project.companyId && company.isSuperAdmin),
+            onOpen: _open,
+            onSkipped: _showOverviewTop,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          _buildProjectCard(project),
+          const SizedBox(height: AppSpacing.lg),
+          _buildTasksSection(),
+          const SizedBox(height: AppSpacing.lg),
+          _buildKanbanSection(),
+          const SizedBox(height: AppSpacing.lg),
+          _buildNavigationSection(),
+        ],
+      ))
+    ]);
   }
 
   Widget _buildProjectCard(ProjectDetail project) {

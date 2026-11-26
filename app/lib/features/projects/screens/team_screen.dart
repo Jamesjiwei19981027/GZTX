@@ -240,7 +240,7 @@ class _TeamScreenState extends State<TeamScreen> {
                       onTap: () => setState(() => _filter = TeamRoleFilter.all),
                     ),
                     _FilterChip(
-                      label: '管理员 / PM ($_managerCount)',
+                      label: '负责人 / 管理员 ($_managerCount)',
                       selected: _filter == TeamRoleFilter.manager,
                       onTap: () =>
                           setState(() => _filter = TeamRoleFilter.manager),

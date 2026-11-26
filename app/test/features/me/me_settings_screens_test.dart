@@ -25,7 +25,7 @@ void main() {
       expect(find.text('企业专业版'), findsOneWidget);
       expect(find.text('服务管理方：平台运维'), findsOneWidget);
       expect(find.text('180 天'), findsOneWidget);
-      expect(find.text('在「账号与安全 → 注销此账号」页导出为文件'), findsOneWidget);
+      expect(find.text('导出我的数据'), findsOneWidget);
     });
 
     testWidgets('单个接口失败时保留另一半内容并提示', (tester) async {
@@ -220,11 +220,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(button().onPressed, isNull);
 
-      // 关键词必须为大写 DELETE
+      await tester.enterText(find.byKey(const Key('me-delete-keyword')), '错误');
+      await tester.pumpAndSettle();
+      expect(button().onPressed, isNull);
+      expect(find.text('请输入“注销”或 DELETE'), findsOneWidget);
+      // 大小写均接受
       await tester.enterText(
           find.byKey(const Key('me-delete-keyword')), 'delete');
       await tester.pumpAndSettle();
-      expect(button().onPressed, isNull);
+      expect(button().onPressed, isNotNull);
 
       await tester.enterText(
           find.byKey(const Key('me-delete-keyword')), 'DELETE');
@@ -276,6 +280,40 @@ void main() {
       expect(harness.authState.currentUser, isNull);
 
       // 清理 Toast 定时器，避免测试结束时残留 pending timer
+      resetToastForTesting();
+      await tester.pump();
+    });
+
+    testWidgets('邮箱验证码与中文确认词可代替密码注销', (tester) async {
+      MeTestHarness.useTallSurface(tester);
+      final harness = await pumpDelete(tester);
+      harness.helper
+          .whenPost('/users/me/verification/send-code', {'sent': true});
+      harness.helper.whenPost('/users/me/delete', {'deleted': true});
+      harness.helper.whenPost('/auth/logout', {'ok': true});
+      await tester.tap(find.text('邮箱验证码确认'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('发送注销验证码'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('me-delete-code')), '123456');
+      await tester.enterText(find.byKey(const Key('me-delete-keyword')), '注销');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(AppButton, '永久注销此账号'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('永久注销'));
+      await tester.pumpAndSettle();
+      final body = harness.lastRequest('POST', '/users/me/delete').body as Map;
+      final send = harness
+          .lastRequest('POST', '/users/me/verification/send-code')
+          .body as Map;
+      expect(send, {
+        'channel': 'email',
+        'target': 'demo@example.com',
+        'purpose': 'delete_account'
+      });
+      expect(body['email_code'], '123456');
+      expect(body.containsKey('password'), isFalse);
+      expect(body['confirmation'], '注销');
       resetToastForTesting();
       await tester.pump();
     });

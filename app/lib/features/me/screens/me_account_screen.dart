@@ -142,7 +142,7 @@ class _MeAccountScreenState extends State<MeAccountScreen> {
                         ),
                       MeCard(
                         title: '账号标识',
-                        footer: '登录账号与用户 ID 由系统分配，不可自行修改',
+                        footer: '可以在个人资料中修改昵称。',
                         children: [
                           MeInfoRow(
                             label: '登录账号',
@@ -152,7 +152,6 @@ class _MeAccountScreenState extends State<MeAccountScreen> {
                             label: '昵称',
                             value: user?.displayName ?? '—',
                           ),
-                          MeInfoRow(label: '用户 ID', value: '${user?.id ?? 0}'),
                           MeInfoRow(
                             label: '注册时间',
                             value: registered.isEmpty ? '—' : registered,

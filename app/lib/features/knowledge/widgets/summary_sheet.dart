@@ -369,7 +369,7 @@ class PageDetailSheet extends StatelessWidget {
                         child: Text(
                           [
                             fact.sourceName.isEmpty ? '来源材料' : fact.sourceName,
-                            if (fact.packageId != null) '材料 #${fact.packageId}',
+                            if (fact.packageId != null) '证据材料',
                             if (fact.lineLabel.isNotEmpty) fact.lineLabel,
                           ].join(' · '),
                           style: TextStyle(
