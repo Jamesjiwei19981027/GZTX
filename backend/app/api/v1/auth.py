@@ -138,16 +138,26 @@ async def send_verification_code(data: dict, db: DbSession, request: Request):
     except VerificationError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
-    if _is_invite_only() and purpose == "register":
+    inv_company_id: int | None = None
+    invite_token = (data.get("invite_token") or "").strip()
+    if purpose == "register" and invite_token:
         inv = await _find_valid_invitation(
-            db, data.get("invite_token") or "", target if channel == "email" else None
+            db, invite_token, target if channel == "email" else None
         )
-        if inv is None:
+        if inv is not None:
+            from app.models.project import Project
+
+            inv_project = await db.get(Project, inv.project_id)
+            if inv_project is not None:
+                inv_company_id = inv_project.company_id
+        elif _is_invite_only():
             if channel == "email" and await _invitation_email_mismatch(
-                db, data.get("invite_token") or "", target
+                db, invite_token, target
             ):
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=INVITE_EMAIL_MISMATCH_DETAIL)
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=INVITE_ONLY_DETAIL)
+    elif _is_invite_only() and purpose == "register":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=INVITE_ONLY_DETAIL)
 
     from app.services.rate_limit import enforce_send_code
 
@@ -182,7 +192,13 @@ async def send_verification_code(data: dict, db: DbSession, request: Request):
         raise HTTPException(status_code=404, detail=f"该{label}未注册")
 
     try:
-        result = await send_code(db, channel=channel, target=target, purpose=purpose)
+        result = await send_code(
+            db,
+            channel=channel,
+            target=target,
+            purpose=purpose,
+            company_id=inv_company_id,
+        )
     except VerificationError as e:
         raise HTTPException(status_code=429, detail=str(e)) from e
     return ResponseData(data=result, message="验证码已发送")

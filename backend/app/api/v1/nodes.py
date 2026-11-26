@@ -514,6 +514,7 @@ def _pkg_dto(
                 "mime_type": f.mime_type,
                 "size_bytes": f.size_bytes,
                 "kind": f.kind,
+                "download_url": f"/api/v1/evidence/files/{f.id}/download",
             }
             for f in (files or [])
         ],
@@ -557,6 +558,53 @@ async def _can_user_review_package(
         if not is_pm:
             return False, "提交人不能确认自己的材料"
     return True, None
+
+
+@router.get("/evidence/files/{file_id}/download")
+async def download_evidence_file(file_id: int, db: DbSession, user: CurrentUser):
+    """鉴权下载/预览证据材料原件"""
+    from urllib.parse import quote
+    from fastapi.responses import Response
+    from app.models.company import Company
+    from app.services.storage.router import StorageRouter
+
+    ef = await db.get(EvidenceFile, file_id)
+    if not ef:
+        return fail(404, 40400, "材料文件不存在")
+    company_id = ef.company_id
+    project_id = ef.project_id
+    if ef.package_id:
+        pkg = await db.get(EvidencePackage, ef.package_id)
+        if pkg:
+            company_id = company_id or pkg.company_id
+            project_id = project_id or pkg.project_id
+    if project_id:
+        if not await acl.can(db, user.id, company_id, "evidence.read", project_id=project_id):
+            if ef.uploader_user_id != user.id:
+                return fail(403, 40301, "无权访问该材料文件")
+    elif ef.uploader_user_id != user.id:
+        return fail(403, 40301, "无权访问该材料文件")
+
+    company = await db.get(Company, company_id) if company_id else None
+    if not company:
+        return fail(404, 40400, "所属企业不存在")
+    storage = await StorageRouter().for_company(db, company)
+    try:
+        content = await storage.get(ef.storage_key)
+    except FileNotFoundError:
+        return fail(404, 40400, "原件文件已缺失或不可读")
+    filename = ef.original_name or f"evidence-{ef.id}.bin"
+    encoded = quote(filename, safe="")
+    media_type = ef.mime_type or "application/octet-stream"
+    disposition = "inline" if media_type.startswith(("image/", "text/", "application/pdf")) else "attachment"
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{encoded}",
+            "Cache-Control": "private, max-age=300",
+        },
+    )
 
 
 @router.get("/evidence/{package_id}")
@@ -607,12 +655,27 @@ async def review_evidence(
             return fail(403, 40303, "提交人不能确认自己的材料")
 
     if body.decision == "adopted":
-        pkg = await adopt_evidence_package(
-            db,
-            package_id=pkg.id,
-            reviewer_user_id=user.id,
-            reason=body.reason,
-        )
+        from app.services.evidence_service import ProgressConflictError
+
+        try:
+            pkg = await adopt_evidence_package(
+                db,
+                package_id=pkg.id,
+                reviewer_user_id=user.id,
+                reason=body.reason,
+                force_overwrite=body.force_overwrite,
+                progress_override=body.progress_override,
+            )
+        except ProgressConflictError as exc:
+            return fail(
+                409,
+                40909,
+                exc.message,
+                data={
+                    "current_progress": exc.current,
+                    "proposed_progress": exc.proposed,
+                },
+            )
     elif body.decision == "rejected":
         pkg = await reject_evidence_package(
             db,

@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 class EvidenceReviewBody(BaseModel):
     decision: Literal["adopted", "rejected"]
     reason: Optional[str] = None
+    force_overwrite: bool = False
+    progress_override: Optional[dict[str, Any]] = None
 
 
 class EvidenceSubmit(BaseModel):

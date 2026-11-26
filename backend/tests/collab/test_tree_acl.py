@@ -68,13 +68,12 @@ async def test_member_subtree_permissions(async_client, seed_ids):
         json={"user_id": seed_ids["member_user_id"], "role": "member"},
         headers=seed_ids["org_leader_headers"],
     )
-    r = await async_client.post(
-        f"/api/v1/projects/{p2_id}/nodes",
-        json={"parent_id": None, "node_type_key": "person", "title": "项目2终责根", "assignees": [{"user_id": seed_ids["admin_user_id"], "role_key": "primary"}]},
+    tree = await async_client.get(
+        f"/api/v1/projects/{p2_id}/tree",
         headers=seed_ids["org_leader_headers"],
     )
-    assert r.status_code == 200, r.text
-    other_trunk = r.json()["data"]["id"]
+    assert tree.status_code == 200, tree.text
+    other_trunk = tree.json()["data"]["nodes"][0]["id"]
 
     r = await async_client.post(
         f"/api/v1/projects/{p2_id}/nodes",

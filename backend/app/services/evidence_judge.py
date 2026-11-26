@@ -46,6 +46,13 @@ class RuleBasedEvidenceJudge:
 
         if template == "work_item":
             percent = structured.get("percent")
+            if percent is None and summary:
+                import re
+
+                # 若正文给出明确百分比（且不含否定前置），作为建议进度提取
+                m_pct = re.search(r"(?<![未没不尚待])(\d{1,3})\s*%", summary)
+                if m_pct:
+                    percent = int(m_pct.group(1))
             if percent is not None:
                 try:
                     after["percent"] = max(0, min(100, int(percent)))
@@ -63,9 +70,15 @@ class RuleBasedEvidenceJudge:
                 if after.get("status") in (None, "not_started"):
                     after["status"] = "in_progress"
         elif template == "milestone":
-            st = structured.get("status") or (
-                "reached" if "完成" in summary or "done" in summary.lower() else "at_risk"
+            lowered = summary.lower()
+            negated = any(
+                tok in summary
+                for tok in ("未完成", "没完成", "尚未完成", "待完成", "不完成", "还未完成", "未能完成", "未达成", "没达成")
+            ) or any(tok in lowered for tok in ("not done", "incomplete", "unfinished", "not reached"))
+            positive = (not negated) and (
+                "完成" in summary or "达成" in summary or "通过验收" in summary or "done" in lowered or "reached" in lowered
             )
+            st = structured.get("status") or ("reached" if positive else "at_risk")
             after["status"] = st
         else:
             # scope: keep summary lightly

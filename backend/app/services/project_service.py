@@ -27,7 +27,13 @@ class ProjectService:
             raise PermissionError(f"quota:{e.metric}") from e
 
     async def create_project(
-        self, db: AsyncSession, *, company: Company, name: str, creator_user_id: int
+        self,
+        db: AsyncSession,
+        *,
+        company: Company,
+        name: str,
+        creator_user_id: int,
+        init_owner_root: bool = False,
     ) -> Project:
         ent = EntitlementService()
         if not ent.is_company_unlocked(company):
@@ -39,7 +45,7 @@ class ProjectService:
         p = Project(
             company_id=company.id,
             name=name,
-            status="draft",
+            status="active",
             created_by=creator_user_id,
             pm_user_id=creator_user_id,
         )
@@ -54,11 +60,65 @@ class ProjectService:
             )
         )
         await db.flush()
-        await TreeService().ensure_builtin_types(db)
+        tsvc = TreeService()
+        await tsvc.ensure_builtin_types(db)
+
+        if init_owner_root:
+            from app.models.user import User
+
+            creator = await db.get(User, creator_user_id)
+            owner_title = (
+                (creator.nickname if creator else None)
+                or (creator.username if creator else None)
+                or "项目负责人"
+            )
+            await tsvc.create_node(
+                db,
+                p,
+                parent_id=None,
+                node_type_key="person",
+                title=owner_title,
+                description="项目终责人（建项目自动初始化）",
+                created_by=creator_user_id,
+                assignees=[{"user_id": creator_user_id, "role_key": "primary"}],
+            )
+            # 幂等初始化默认项目群聊频道
+            try:
+                from app.models.shell import TeamChannel
+
+                db.add(
+                    TeamChannel(
+                        company_id=company.id,
+                        project_id=p.id,
+                        key="project",
+                        name=f"{name} 协作频道",
+                    )
+                )
+                await db.flush()
+            except Exception:
+                pass
+            # 幂等初始化项目智能体绑定（消除新项目 PM 进汇报收件箱 403）
+            try:
+                from app.services.hierarchical_reporting import bind_project_agents
+
+                await bind_project_agents(
+                    db,
+                    project_id=p.id,
+                    company_id=company.id,
+                    actor_user_id=creator_user_id,
+                )
+            except Exception:
+                pass
+
         return p
 
     async def assign_pm(
-        self, db: AsyncSession, project: Project, user_id: int
+        self,
+        db: AsyncSession,
+        project: Project,
+        user_id: int,
+        *,
+        transfer_axis_root: bool = True,
     ) -> Project:
         mq = await db.execute(
             select(CompanyMembership).where(
@@ -103,6 +163,56 @@ class ProjectService:
                 ProjectMember(project_id=project.id, user_id=user_id, role="pm")
             )
         await db.flush()
+
+        # 移交 PM 时同步将指向旧 PM 的人轴终责根节点主责交接给新 PM，避免材料通知与周报发往两任负责人
+        if transfer_axis_root and old_pm and old_pm != user_id:
+            from app.models.tree import NodeAssignment, NodeType, TreeNode
+
+            root_nodes = (
+                await db.execute(
+                    select(TreeNode)
+                    .join(NodeType, NodeType.id == TreeNode.node_type_id)
+                    .where(
+                        TreeNode.project_id == project.id,
+                        TreeNode.parent_id.is_(None),
+                        TreeNode.is_deleted.is_(False),
+                        NodeType.key == "person",
+                    )
+                )
+            ).scalars().all()
+            for root_node in root_nodes:
+                old_assigns = (
+                    await db.execute(
+                        select(NodeAssignment).where(
+                            NodeAssignment.node_id == root_node.id,
+                            NodeAssignment.user_id == old_pm,
+                            NodeAssignment.role_key == "primary",
+                        )
+                    )
+                ).scalars().all()
+                if not old_assigns:
+                    continue
+                new_exists = (
+                    await db.execute(
+                        select(NodeAssignment).where(
+                            NodeAssignment.node_id == root_node.id,
+                            NodeAssignment.user_id == user_id,
+                            NodeAssignment.role_key == "primary",
+                        )
+                    )
+                ).scalar_one_or_none()
+                for oa in old_assigns:
+                    await db.delete(oa)
+                if new_exists is None:
+                    db.add(
+                        NodeAssignment(
+                            node_id=root_node.id,
+                            user_id=user_id,
+                            role_key="primary",
+                        )
+                    )
+            await db.flush()
+
         return project
 
     async def pull_member(

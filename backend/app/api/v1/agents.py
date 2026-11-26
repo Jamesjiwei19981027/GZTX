@@ -38,6 +38,8 @@ class ChatBody(BaseModel):
     company_id: int
     project_id: int | None = None
     agent_definition_id: int | None = None
+    session_id: int | None = None
+    context_note_id: int | None = None
     channel: str = "web"
     message: str
     file_ids: list[int] = Field(default_factory=list, max_length=20)
@@ -212,32 +214,95 @@ async def agent_chat(body: ChatBody, db: DbSession, user: CollaborationUser):
             or (agent.kind == "user_created" and agent.owner_user_id != user.id)
         ):
             return fail(404, 40400, "智能体不存在或无权使用")
-    session = AgentSession(
-        company_id=body.company_id,
-        project_id=body.project_id,
-        agent_definition_id=body.agent_definition_id,
-        user_id=user.id,
-        channel=body.channel or "web",
-        title=body.message[:40],
-    )
-    db.add(session)
-    await db.flush()
+    session = None
+    if body.session_id is not None:
+        candidate = await db.get(AgentSession, body.session_id)
+        if (
+            candidate is not None
+            and candidate.user_id == user.id
+            and candidate.company_id == body.company_id
+            and (body.project_id is None or candidate.project_id == body.project_id)
+        ):
+            session = candidate
+    if session is None:
+        session = AgentSession(
+            company_id=body.company_id,
+            project_id=body.project_id,
+            agent_definition_id=body.agent_definition_id,
+            user_id=user.id,
+            channel=body.channel or "web",
+            title=body.message[:40],
+        )
+        db.add(session)
+        await db.flush()
     from app.services.progress_attachments import resolve_attachments
 
     attachments = await resolve_attachments(
-        db, user_id=user.id, file_ids=body.file_ids, company_id=body.company_id
+        db,
+        user_id=user.id,
+        file_ids=body.file_ids,
+        company_id=body.company_id,
+        project_id=body.project_id,
     )
+    user_text = body.message
+    if body.context_note_id is not None:
+        from app.models.personal_knowledge import PersonalKnowledgeEntry
+
+        note = await db.get(PersonalKnowledgeEntry, body.context_note_id)
+        if (
+            note is not None
+            and not note.is_deleted
+            and note.owner_user_id == user.id
+            and note.company_id == body.company_id
+        ):
+            snippet = (note.body_text or "")[:2000]
+            user_text = f"【当前阅读笔记：{note.title}】\n{snippet}\n\n用户问题：{body.message}"
     msg = await runtime.chat(
-        db, session=session, user_text=body.message, attachments=attachments
+        db, session=session, user_text=user_text, attachments=attachments
     )
     await db.commit()
+    meta = msg.meta_json if isinstance(msg.meta_json, dict) else {}
     return ResponseData(
         data={
             "session_id": session.id,
             "reply": msg.content,
             "channel": session.channel,
+            "is_fallback": not bool(meta.get("llm")),
             "tool_submit_evidence_allowed": runtime.authorize_tool(
                 channel=session.channel, tool_name="submit_evidence"
             ),
+        }
+    )
+
+
+@router.get("/sessions/{session_id}/messages", summary="获取智能体会话历史消息")
+async def list_agent_session_messages(session_id: int, db: DbSession, user: CurrentUser):
+    from app.models.agent import AgentMessage
+
+    session = await db.get(AgentSession, session_id)
+    if not session or session.user_id != user.id:
+        return fail(404, 40400, "会话不存在或无权查看")
+    rows = (
+        await db.execute(
+            select(AgentMessage)
+            .where(AgentMessage.session_id == session.id, AgentMessage.role.in_(("user", "assistant")))
+            .order_by(AgentMessage.id.asc())
+            .limit(200)
+        )
+    ).scalars().all()
+    return ResponseData(
+        data={
+            "session_id": session.id,
+            "project_id": session.project_id,
+            "items": [
+                {
+                    "id": m.id,
+                    "role": m.role,
+                    "content": m.content,
+                    "is_fallback": m.role == "assistant" and not bool((m.meta_json or {}).get("llm")),
+                    "created_at": m.created_at.isoformat() if m.created_at else None,
+                }
+                for m in rows
+            ],
         }
     )

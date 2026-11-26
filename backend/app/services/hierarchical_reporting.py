@@ -336,9 +336,10 @@ async def submit_member_report(
     sources: list[dict] | None = None,
     payload: dict | None = None,
     report_id: int | None = None,
+    expected_version: int | None = None,
 ) -> AgentReport:
     binding = await db.get(ProjectAgentBinding, binding_id)
-    if not binding or not binding.is_active or binding.role != "member":
+    if not binding or not binding.is_active or binding.role not in ("member", "project"):
         raise ValueError("member_agent_binding_not_found")
     if binding.user_id != author_user_id:
         raise ValueError("binding_owner_mismatch")
@@ -368,25 +369,36 @@ async def submit_member_report(
     if report_id is not None and report is None:
         raise ValueError("report_not_found")
     if report is not None:
-        if report.binding_id != binding.id or report.author_user_id != author_user_id or report.status not in ("draft", "submitted", "aggregated"):
+        if report.binding_id != binding.id or report.author_user_id != author_user_id or report.status not in ("draft", "revision_required", "submitted", "aggregated"):
             raise ValueError("report_not_editable")
+        current_version = int((report.payload_json or {}).get("revision") or 0)
+        if expected_version is not None and int(expected_version) != current_version:
+            raise ValueError("report_already_submitted_conflict")
         if report.status in ("submitted", "aggregated"):
+            if summary != (report.summary_text or "").strip():
+                raise ValueError("report_already_submitted_conflict")
             return report
-        # 原子认领草稿，保证重试/并发提交只产生一次通知和来源写入。
+        # 原子认领草稿或退回待修改件，保证重试/并发提交只产生一次通知和来源写入。
         from sqlalchemy import update
+        prev_status = report.status
         claimed = await db.execute(update(AgentReport).where(
-            AgentReport.id == report.id, AgentReport.status == "draft"
+            AgentReport.id == report.id, AgentReport.status == prev_status
         ).values(status="submitted"))
         if not claimed.rowcount:
             await db.refresh(report)
+            if summary != (report.summary_text or "").strip():
+                raise ValueError("report_already_submitted_conflict")
             return report
         report.parent_user_id = parent_user_id
         report.status = "submitted"
         report.submitted_at = datetime.now(timezone.utc)
         report.summary_text = summary
+        existing_payload = {key: value for key, value in (report.payload_json or {}).items() if key not in ("review", "review_history")}
+        rev_num = int(existing_payload.get("revision") or 0) + (1 if prev_status == "revision_required" else 0)
         report.payload_json = {
-            **{key: value for key, value in (report.payload_json or {}).items() if key not in ("review", "review_history")},
+            **existing_payload,
             **(payload or {}),
+            **({"revision": rev_num} if rev_num else {}),
             "context_scope": {"company_id": binding.company_id, "project_id": binding.project_id},
         }
     else:
@@ -484,8 +496,6 @@ async def review_member_report(db: AsyncSession, *, report_id: int, reviewer_use
     if not await is_member_report_reviewer(db, report=report, reviewer_user_id=reviewer_user_id):
         raise PermissionError("report_review_forbidden")
     await assert_collaboration_write(db, report.company_id, project_id=report.project_id, user_id=reviewer_user_id)
-    if report.status not in ("submitted", "aggregated"):
-        raise ValueError("report_not_reviewable")
     if decision not in ("approved", "returned"):
         raise ValueError("report_review_decision_invalid")
     comment = comment.strip()
@@ -497,11 +507,19 @@ async def review_member_report(db: AsyncSession, *, report_id: int, reviewer_use
         "decision": decision, "comment": comment, "reviewer_user_id": reviewer_user_id,
     }.items()):
         return report
+    if report.status not in ("submitted", "aggregated", "revision_required"):
+        raise ValueError("report_not_reviewable")
     review = {"decision": decision, "comment": comment, "reviewer_user_id": reviewer_user_id, "reviewed_at": datetime.now(timezone.utc).isoformat()}
     history = list(payload.get("review_history") or [])
     if isinstance(previous, dict):
         history.append(previous)
     report.payload_json = {**payload, "review": review, "review_history": history}
+    if decision == "returned":
+        # 退回修改的汇报退出可汇总状态，允许成员按原件修改后重新提交
+        report.status = "revision_required"
+    elif decision == "approved" and report.status == "revision_required":
+        # 审阅人改判通过时恢复已提交状态，保证 review.decision 与 status 一致
+        report.status = "submitted"
     await NotificationService().enqueue(
         db, company_id=report.company_id, user_ids=[report.author_user_id], template_key="agent.report.reviewed",
         payload={"project_id": report.project_id, "report_id": report.id, **review, "decision_label": "通过" if decision == "approved" else "退回"},
@@ -516,7 +534,7 @@ async def create_member_report_draft(
 ) -> AgentReport:
     """Create or return the current draft for a member agent (mobile alias)."""
     binding = await db.get(ProjectAgentBinding, binding_id)
-    if not binding or not binding.is_active or binding.role != "member":
+    if not binding or not binding.is_active or binding.role not in ("member", "project"):
         raise ValueError("member_agent_binding_not_found")
     if binding.user_id != author_user_id:
         raise ValueError("binding_owner_mismatch")
@@ -560,7 +578,7 @@ class ReportGenerationUnavailable(ValueError):
 
 
 async def generate_member_report_draft(
-    db: AsyncSession, *, binding_id: int, author_user_id: int
+    db: AsyncSession, *, binding_id: int, author_user_id: int, scheduled: bool = False
 ) -> AgentReport:
     """Generate a grounded member draft from project-scoped facts.
 
@@ -569,7 +587,7 @@ async def generate_member_report_draft(
     used for interactive assistance must never create an official report.
     """
     binding = await db.get(ProjectAgentBinding, binding_id)
-    if not binding or not binding.is_active or binding.role != "member":
+    if not binding or not binding.is_active or binding.role not in ("member", "project"):
         raise ValueError("member_agent_binding_not_found")
     if binding.user_id != author_user_id:
         raise ValueError("binding_owner_mismatch")
@@ -578,11 +596,21 @@ async def generate_member_report_draft(
     if not project or not user or project.company_id != binding.company_id:
         raise ValueError("project_not_found")
 
+    from sqlalchemy import or_
+    from app.models.task_assignment import TaskAssignment
+
     tasks = (
         await db.execute(
             select(Task)
             .where(
-                Task.user_id == author_user_id,
+                or_(
+                    Task.user_id == author_user_id,
+                    Task.id.in_(
+                        select(TaskAssignment.task_id).where(
+                            TaskAssignment.user_id == author_user_id
+                        )
+                    ),
+                ),
                 Task.company_id == binding.company_id,
                 Task.project_id == project.id,
                 Task.is_deleted.is_(False),
@@ -836,20 +864,43 @@ async def generate_member_report_draft(
     draft = await create_member_report_draft(
         db, binding_id=binding_id, author_user_id=author_user_id
     )
-    draft.summary_text = str(result["content"]).strip()
-    draft.status = "draft"
-    draft.payload_json = {
-        "context_scope": {"company_id": binding.company_id, "project_id": project.id},
-        "grounded": True,
-        "requires_confirmation": True,
-        "model_provider": result.get("provider") or llm.provider,
-        "source_count": len(source_refs),
-        "task_snapshot": task_snapshot,
-        "node_snapshot": node_snapshot,
-        "progress_snapshot": progress_snapshot,
-        "evidence_snapshot": evidence_snapshot,
-        "user_ai_notes": notes_snapshot,
-    }
+    ai_text = str(result["content"]).strip()
+    existing_payload = dict(draft.payload_json or {})
+    has_manual_draft = bool((draft.summary_text or "").strip()) and (
+        bool(existing_payload.get("manual_notes"))
+        or bool(existing_payload.get("progress_notes"))
+        or not bool(existing_payload.get("grounded"))
+    )
+    if scheduled and has_manual_draft:
+        # 定时生成不覆盖成员正在维护的手写草稿，改存为 AI 建议候选项供手动合并
+        draft.payload_json = {
+            **existing_payload,
+            "ai_suggested_draft": ai_text,
+            "ai_suggested_at": datetime.now(timezone.utc).isoformat(),
+            "model_provider": result.get("provider") or llm.provider,
+            "source_count": len(source_refs),
+            "task_snapshot": task_snapshot,
+            "node_snapshot": node_snapshot,
+            "progress_snapshot": progress_snapshot,
+            "evidence_snapshot": evidence_snapshot,
+            "user_ai_notes": notes_snapshot,
+        }
+    else:
+        draft.summary_text = ai_text
+        draft.status = "draft"
+        draft.payload_json = {
+            **existing_payload,
+            "context_scope": {"company_id": binding.company_id, "project_id": project.id},
+            "grounded": True,
+            "requires_confirmation": True,
+            "model_provider": result.get("provider") or llm.provider,
+            "source_count": len(source_refs),
+            "task_snapshot": task_snapshot,
+            "node_snapshot": node_snapshot,
+            "progress_snapshot": progress_snapshot,
+            "evidence_snapshot": evidence_snapshot,
+            "user_ai_notes": notes_snapshot,
+        }
     await db.execute(delete(AgentReportSource).where(AgentReportSource.report_id == draft.id))
     for source in source_refs:
         db.add(
@@ -882,13 +933,19 @@ async def aggregate_project_report(
     ).scalar_one_or_none()
     if not binding:
         raise ValueError("project_agent_binding_not_found")
-    reports = (
+    raw_reports = (
         await db.execute(
             select(AgentReport)
             .where(AgentReport.project_id == project_id, AgentReport.status.in_(("submitted", "aggregated")))
             .order_by(AgentReport.created_at)
         )
     ).scalars().all()
+    # 排除退回修改件（状态已切 revision_required）及中间层级 rollup 小结，避免与原始报告重复统计
+    reports = [
+        r
+        for r in raw_reports
+        if not (r.payload_json or {}).get("rollup") and r.parent_report_id is None
+    ]
     source_count = 0
     if reports:
         from sqlalchemy import func
@@ -998,16 +1055,23 @@ async def aggregate_leadership_report(
     project_filter = [ProjectReportEnvelope.company_id == company_id]
     if project_ids:
         project_filter.append(ProjectReportEnvelope.project_id.in_(project_ids))
-    envelopes = (
+    all_envelopes = (
         await db.execute(
             select(ProjectReportEnvelope)
             .where(*project_filter)
             .order_by(ProjectReportEnvelope.project_id, ProjectReportEnvelope.created_at.desc(), ProjectReportEnvelope.id.desc())
         )
     ).scalars().all()
-    latest: dict[int, ProjectReportEnvelope] = {}
-    for envelope in envelopes:
-        latest.setdefault(envelope.project_id, envelope)
+    # 企业领导摘要仅取材于 PM 已正式发布的项目汇总（status == 'published'），防止未确认草稿提前上行
+    published_latest: dict[int, ProjectReportEnvelope] = {}
+    pending_publish_ids: set[int] = set()
+    for envelope in all_envelopes:
+        if envelope.status == "published":
+            published_latest.setdefault(envelope.project_id, envelope)
+        else:
+            pending_publish_ids.add(envelope.project_id)
+    pending_publish_ids -= set(published_latest)
+    latest = published_latest
     if not latest:
         raise ValueError("project_envelopes_empty")
     project_rows = (
@@ -1029,6 +1093,7 @@ async def aggregate_leadership_report(
     payload = {
         "context_scope": {"company_id": company_id, "scope": "project_envelopes_only"},
         "project_ids": list(latest),
+        "pending_publish_project_ids": sorted(pending_publish_ids),
         "project_envelope_ids": [e.id for e in latest.values()],
         "project_count": len(latest),
         "source_count": sum(int((e.payload_json or {}).get("source_count", 0)) for e in latest.values()),
@@ -1158,7 +1223,10 @@ async def run_scheduled_report_generation(db: AsyncSession) -> dict:
                 continue
             try:
                 draft = await generate_member_report_draft(
-                    db, binding_id=binding.id, author_user_id=binding.user_id
+                    db,
+                    binding_id=binding.id,
+                    author_user_id=binding.user_id,
+                    scheduled=True,
                 )
                 generated += 1
                 if auto_submit:

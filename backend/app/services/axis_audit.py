@@ -167,7 +167,7 @@ async def materials(db, project, tree, people):
     ids = {p.id for p in people} | {m.id for ms in matter_map.values() for m in ms}
     evidence_counts = dict((await db.execute(select(EvidencePackage.node_id, func.count()).where(
         EvidencePackage.project_id == project.id, EvidencePackage.company_id == project.company_id,
-        EvidencePackage.node_id.in_(ids), EvidencePackage.status != 'draft')
+        EvidencePackage.node_id.in_(ids), EvidencePackage.status.notin_(('draft', 'rejected')))
         .group_by(EvidencePackage.node_id))).all())
     packages = list((await db.execute(select(EvidencePackage).where(
         EvidencePackage.project_id == project.id, EvidencePackage.company_id == project.company_id,
@@ -203,7 +203,7 @@ async def materials(db, project, tree, people):
     evidence = {node_id: [] for node_id in ids}
     for e in packages:
         if len(evidence[e.node_id]) < 3:
-            evidence[e.node_id].append({'id': e.id, 'summary': (e.summary_text or '')[:800],
+            evidence[e.node_id].append({'id': e.id, 'status': e.status, 'summary': (e.summary_text or '')[:800],
                 'files': [{'name': f.original_name[:200], 'text': (body or '')[:1800]} for f, body in files if f.package_id == e.id][:5]})
     output = []
     for p in people:

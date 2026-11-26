@@ -2,10 +2,10 @@
 from fastapi.responses import JSONResponse
 
 
-def fail(http_status: int, code: int, message: str) -> JSONResponse:
+def fail(http_status: int, code: int, message: str, data=None) -> JSONResponse:
     return JSONResponse(
         status_code=http_status,
-        content={"code": code, "message": message, "data": None},
+        content={"code": code, "message": message, "data": data},
     )
 
 

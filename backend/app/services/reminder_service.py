@@ -20,6 +20,7 @@ class ReminderService:
 
     # 提醒方式配置
     CHANNEL_CONFIG = {
+        "in_app": {"name": "站内通知", "icon": "🔔"},
         "web_push": {"name": "浏览器推送", "icon": "🌐"},
         "web_popup": {"name": "网页弹窗", "icon": "🌐"},
         "email": {"name": "邮件", "icon": "📧"},
@@ -30,6 +31,64 @@ class ReminderService:
         "wechat": {"name": "微信", "icon": "💬"},
         "app": {"name": "手机APP", "icon": "📲"},
     }
+
+    @staticmethod
+    def _ensure_in_app_inbox_message(
+        db: Session, *, user: User, task: Task, reminder: Reminder
+    ) -> bool:
+        """写入一条站内提醒（供 APP/网页消息收件箱展示，幂等防重）。"""
+        from app.models.company import CompanyMembership
+        from app.models.notify import CollabInboxMessage
+
+        company_id = task.company_id
+        if company_id is None:
+            m = (
+                db.query(CompanyMembership.company_id)
+                .filter(
+                    CompanyMembership.user_id == user.id,
+                    CompanyMembership.status == "active",
+                )
+                .order_by(CompanyMembership.id.asc())
+                .first()
+            )
+            company_id = int(m[0]) if m else 0
+
+        existing = (
+            db.query(CollabInboxMessage.id)
+            .filter(
+                CollabInboxMessage.user_id == user.id,
+                CollabInboxMessage.template_key == "task.reminder",
+                CollabInboxMessage.body_text == f"任务「{task.title}」即将到期，请及时处理。",
+            )
+            .order_by(CollabInboxMessage.id.desc())
+            .first()
+        )
+        # 若此前同一提醒已写过（检查 payload 中 reminder_id），避免重复写入
+        if existing is not None:
+            row = db.query(CollabInboxMessage).filter(CollabInboxMessage.id == existing[0]).first()
+            if row and isinstance(row.payload_json, dict) and row.payload_json.get("reminder_id") == reminder.id:
+                return True
+
+        db.add(
+            CollabInboxMessage(
+                company_id=company_id,
+                user_id=user.id,
+                template_key="task.reminder",
+                payload_json={
+                    "reminder_id": reminder.id,
+                    "task_id": task.id,
+                    "project_id": task.project_id,
+                    "title": task.title,
+                    "due_date": task.due_date.isoformat() if task.due_date else None,
+                },
+                body_text=f"任务「{task.title}」即将到期，请及时处理。",
+                is_read=False,
+                recipient_user_ids=[user.id],
+                attachments_json=[],
+                requires_reply=False,
+            )
+        )
+        return True
 
     @staticmethod
     def check_and_send_reminders(db: Session, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
@@ -57,6 +116,10 @@ class ReminderService:
             task = db.query(Task).filter(Task.id == reminder.task_id).first()
             if not task or task.is_deleted:
                 logger.info("[ReminderCheck] Skipping reminder %s: task deleted or not found", reminder.id)
+                reminder.is_sent = True
+                reminder.sent_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                reminder.last_error = "关联任务已删除，跳过发送"
+                db.commit()
                 continue
 
             # 任务已完成就不该再提醒（status 2 = completed）。
@@ -107,12 +170,21 @@ class ReminderService:
 
             for channel in channels:
                 channel = channel.strip()
-                success, error = ReminderService._send_by_channel(
-                    channel=channel,
-                    user=user,
-                    task=task,
-                    reminder=reminder
-                )
+                if channel == "in_app":
+                    try:
+                        success = ReminderService._ensure_in_app_inbox_message(
+                            db, user=user, task=task, reminder=reminder
+                        )
+                        error = None if success else "站内提醒写入失败"
+                    except Exception as exc:
+                        success, error = False, f"{type(exc).__name__}: {exc}"
+                else:
+                    success, error = ReminderService._send_by_channel(
+                        channel=channel,
+                        user=user,
+                        task=task,
+                        reminder=reminder
+                    )
                 ReminderService.record_send(
                     db,
                     user_id=user.id,
@@ -164,6 +236,15 @@ class ReminderService:
                     )
                 failed_results.append(reminder.id)
                 continue
+
+            # 任意外部渠道成功时，若用户未关闭站内通知，也伴随写入一条站内提醒确保 APP/网页可见
+            if sent_channels and "in_app" not in sent_channels and channel_enabled(user.notify_pref, "in_app"):
+                try:
+                    ReminderService._ensure_in_app_inbox_message(
+                        db, user=user, task=task, reminder=reminder
+                    )
+                except Exception:
+                    logger.exception("[ReminderCheck] Failed to mirror in_app inbox message for reminder %s", reminder.id)
 
             reminder.is_sent = True
             reminder.sent_at = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -261,7 +342,7 @@ class ReminderService:
             elif channel == "wx":
                 ok = ReminderService._send_wechat(user, title, content)
             elif channel == "app":
-                ok = ReminderService._send_app_push(user, title, content)
+                ok = ReminderService._send_app_push(user, title, content, task)
             else:
                 ok = ReminderService._send_web_push(user, title, content, task)
             if ok:
@@ -337,6 +418,15 @@ class ReminderService:
         return False
 
     @staticmethod
+    def _task_push_url(task: Optional[Task]) -> str:
+        if not task:
+            return "/tasks"
+        url = f"/tasks?task_id={task.id}"
+        if getattr(task, "project_id", None):
+            url += f"&project_id={task.project_id}"
+        return url
+
+    @staticmethod
     def _send_web_push(user: User, title: str, content: str, task: Task = None) -> bool:
         """Send browser web push notification using user's VAPID config."""
         from app.utils.web_push import send_web_push
@@ -345,7 +435,7 @@ class ReminderService:
             user=user,
             title=title,
             body=content,
-            url="/tasks",
+            url=ReminderService._task_push_url(task),
             priority=priority
         )
 
@@ -354,7 +444,13 @@ class ReminderService:
         """Desktop notifications via frontend Web Notification API."""
         from app.utils.web_push import send_web_push
         priority = (task.priority or 2) if task else 2
-        return send_web_push(user=user, title=title, body=content, url="/tasks", priority=priority)
+        return send_web_push(
+            user=user,
+            title=title,
+            body=content,
+            url=ReminderService._task_push_url(task),
+            priority=priority,
+        )
 
     @staticmethod
     def _send_wechat(user: User, title: str, content: str) -> bool:
@@ -376,10 +472,18 @@ class ReminderService:
         )
 
     @staticmethod
-    def _send_app_push(user: User, title: str, content: str) -> bool:
+    def _send_app_push(user: User, title: str, content: str, task: Task = None) -> bool:
         """Send mobile APP push notification."""
         from app.utils.jpush import send_push
-        return send_push(alias=str(user.id), title=title, content=content)
+        extras = None
+        if task is not None:
+            extras = {
+                "type": "task_reminder",
+                "task_id": task.id,
+                "project_id": getattr(task, "project_id", None),
+                "company_id": getattr(task, "company_id", None),
+            }
+        return send_push(alias=str(user.id), title=title, content=content, extras=extras)
 
     @staticmethod
     def get_upcoming_reminders(

@@ -121,12 +121,14 @@ async def get_today_reminders(db: DbSession, user: CurrentUser):
                 "remind_type": r.remind_type,
             })
 
-    sent_today = sum(1 for r in reminders if r.is_sent)
+    sent_today = sum(1 for r in reminders if r.is_sent and not r.last_error)
+    skipped_or_failed_today = sum(1 for r in reminders if r.is_sent and r.last_error)
 
     return ResponseData(
         data={
             "upcoming": upcoming,
             "sent_today": sent_today,
+            "skipped_or_failed_today": skipped_or_failed_today,
             "total_today": len(reminders),
         }
     )

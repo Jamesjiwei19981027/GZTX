@@ -22,6 +22,11 @@ class DraftRequest(BaseModel):
     package_id: int = Field(gt=0)
 
 
+class DraftUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    body_text: str | None = Field(default=None, max_length=200000)
+
+
 async def project_access(db, project_id, user, *, write=False):
     project = await db.get(Project, project_id)
     if not project:
@@ -98,3 +103,69 @@ async def publish(project_id: int, draft_id: int, db: DbSession, user: CurrentUs
         await db.rollback()
         raise
     return ResponseData(data=result)
+
+
+@router.patch("/projects/{project_id}/llm-wiki/drafts/{draft_id}")
+async def update_draft(
+    project_id: int,
+    draft_id: int,
+    body: DraftUpdateRequest,
+    db: DbSession,
+    user: CurrentUser,
+):
+    """编辑未发布的项目 AI 知识库草稿（作者或具 Wiki 管理权限者）"""
+    project = await project_access(db, project_id, user, write=True)
+    row = (
+        await db.execute(
+            select(ProjectWikiEntry).where(
+                ProjectWikiEntry.id == draft_id,
+                ProjectWikiEntry.project_id == project.id,
+                ProjectWikiEntry.company_id == project.company_id,
+                ProjectWikiEntry.source.in_([DRAFT, "llm_wiki_review"]),
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(404, "草稿不存在于当前项目")
+    can_publish = await acl.can(db, user.id, project.company_id, "wiki.manual_write", project_id=project.id)
+    if not can_publish and row.created_by != user.id:
+        raise HTTPException(403, "无权编辑该草稿")
+    if body.title is not None:
+        title = body.title.strip()
+        if not title:
+            raise HTTPException(422, "草稿标题不能为空")
+        row.title = title
+    if body.body_text is not None:
+        row.body_text = body.body_text
+    await db.commit()
+    await db.refresh(row)
+    return ResponseData(data=entry_dto(row))
+
+
+@router.delete("/projects/{project_id}/llm-wiki/drafts/{draft_id}")
+async def delete_draft(
+    project_id: int,
+    draft_id: int,
+    db: DbSession,
+    user: CurrentUser,
+):
+    """删除未发布的项目 AI 知识库草稿（作者或具 Wiki 管理权限者）"""
+    project = await project_access(db, project_id, user, write=True)
+    row = (
+        await db.execute(
+            select(ProjectWikiEntry).where(
+                ProjectWikiEntry.id == draft_id,
+                ProjectWikiEntry.project_id == project.id,
+                ProjectWikiEntry.company_id == project.company_id,
+                ProjectWikiEntry.source.in_([DRAFT, "llm_wiki_review"]),
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(404, "草稿不存在于当前项目")
+    can_publish = await acl.can(db, user.id, project.company_id, "wiki.manual_write", project_id=project.id)
+    if not can_publish and row.created_by != user.id:
+        raise HTTPException(403, "无权删除该草稿")
+    await db.delete(row)
+    await db.commit()
+    return ResponseData(data={"id": draft_id, "deleted": True})

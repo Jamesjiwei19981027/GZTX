@@ -45,6 +45,11 @@ class DelegationCreate(BaseModel):
 
 
 def _dto(g: DelegationGrant) -> dict:
+    from app.utils.datetime import as_utc
+
+    now_utc = datetime.now(timezone.utc)
+    expired = bool(g.status == "active" and g.valid_to is not None and as_utc(g.valid_to) < now_utc)
+    effective_status = "expired" if expired else g.status
     return {
         "id": g.id,
         "company_id": g.company_id,
@@ -52,7 +57,8 @@ def _dto(g: DelegationGrant) -> dict:
         "grantor_user_id": g.grantor_user_id,
         "grantee_user_id": g.grantee_user_id,
         "actions": list(g.actions_json or []),
-        "status": g.status,
+        "status": effective_status,
+        "is_expired": expired,
         "valid_from": g.valid_from.isoformat() if g.valid_from else None,
         "valid_to": g.valid_to.isoformat() if g.valid_to else None,
         "reason": g.reason,

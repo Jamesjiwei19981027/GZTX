@@ -44,7 +44,14 @@ async def append_progress_note_to_draft(
 
     local_now = datetime.now(timezone.utc) + timedelta(hours=settings.USER_TIMEZONE_OFFSET)
     line = f"- {local_now:%m-%d %H:%M} {note}"
-    draft.summary_text = f"{draft.summary_text}\n{line}".strip() if draft.summary_text else line
+    existing_text = (draft.summary_text or "").strip()
+    # 幂等去重：避免用户短时间内重复点击「存为汇报草稿」把同一段话追加多次
+    existing_lines = existing_text.splitlines()
+    last_line_body = existing_lines[-1].split(" ", 3)[-1].strip() if existing_lines else ""
+    if last_line_body != note:
+        draft.summary_text = f"{existing_text}\n{line}".strip() if existing_text else line
+    existing_payload = dict(draft.payload_json or {})
+    draft.payload_json = {**existing_payload, "manual_notes": True}
     db.add(
         AgentReportSource(
             report_id=draft.id,

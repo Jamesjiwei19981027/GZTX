@@ -80,14 +80,15 @@ async def test_outsider_cannot_see_task(async_client, db_session, seed_ids):
 
 @pytest.mark.asyncio
 async def test_assignee_cannot_update_or_delete(async_client, db_session, seed_ids):
+    """P0-08: 被指派执行人可编辑/推进任务，但仍不可删除他人创建的任务。"""
     task_id = await _create_project_task(async_client, db_session, seed_ids)
 
     updated = await async_client.put(
         f"/api/v1/tasks/{task_id}",
         headers=seed_ids["member_headers"],
-        json={"title": "越权改名"},
+        json={"title": "执行人更新进展"},
     )
-    assert updated.status_code == 404, updated.text
+    assert updated.status_code == 200, updated.text
 
     deleted = await async_client.delete(
         f"/api/v1/tasks/{task_id}", headers=seed_ids["member_headers"]

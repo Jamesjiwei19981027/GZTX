@@ -65,11 +65,19 @@ class TagResponse(BaseModel):
 # ===== 提醒模型 =====
 
 class ReminderCreate(BaseModel):
-    """创建提醒"""
+    """创建提醒（独立 /reminders 接口，必须显式绑定任务）"""
     task_id: int  # 提醒必须挂在具体任务上，否则发送时取不到任务内容
     remind_at: UTCDateTime
     remind_type: int = 0
-    notify_channels: Optional[str] = None  # 通知方式，逗号分隔: web_popup,email,sms,wechat,alarm
+    notify_channels: Optional[str] = "in_app,web_push,app"
+
+
+class TaskReminderInput(BaseModel):
+    """随任务创建/更新一起提交的提醒配置（此时任务可能尚未落库，task_id 可省略）"""
+    task_id: Optional[int] = None
+    remind_at: UTCDateTime
+    remind_type: int = 0
+    notify_channels: Optional[str] = "in_app,web_push,app"
 
 
 class ReminderResponse(BaseModel):
@@ -123,7 +131,7 @@ class TaskCreate(BaseModel):
     category_id: Optional[int] = None
     tag_ids: List[int] = Field(default_factory=list)
     due_date: Optional[UTCDateTime] = None
-    reminders: List[ReminderCreate] = Field(default_factory=list)
+    reminders: List[TaskReminderInput] = Field(default_factory=list)
     is_recurring: bool = False
     # Web 端发字符串（"daily"|"weekdays"|"weekly"|"monthly"），
     # 历史/高级形态是 dict（{"frequency","interval"}），两者都接受
@@ -133,7 +141,7 @@ class TaskCreate(BaseModel):
     project_id: Optional[int] = None
     project_node_id: Optional[int] = None
     origin: str = "personal"
-    linked_readonly: bool = True
+    linked_readonly: bool = False
     source_channel: Optional[str] = None
     source_title: Optional[str] = None
     source_url: Optional[str] = None
@@ -187,7 +195,7 @@ class TaskUpdate(BaseModel):
     category_id: Optional[int] = None
     tag_ids: Optional[List[int]] = None
     due_date: Optional[UTCDateTime] = None
-    reminders: Optional[List[ReminderCreate]] = None
+    reminders: Optional[List[TaskReminderInput]] = None
     is_recurring: Optional[bool] = None
     recurrence_rule: Optional[Union[str, dict]] = None
     sort_order: Optional[int] = None
@@ -264,7 +272,7 @@ class TaskResponse(BaseModel):
     company_id: Optional[int] = None
     project_id: Optional[int] = None
     project_node_id: Optional[int] = None
-    linked_readonly: bool = True
+    linked_readonly: bool = False
     source_channel: Optional[str] = None
     source_title: Optional[str] = None
     source_url: Optional[str] = None
@@ -344,3 +352,4 @@ class BatchReschedule(BaseModel):
     """批量顺延：把 task_ids 的截止日期改到 due_date（仅替换日期，保留原时刻）"""
     task_ids: List[int]
     due_date: date
+    tz_offset_minutes: Optional[int] = None

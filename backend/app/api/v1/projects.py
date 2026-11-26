@@ -114,23 +114,27 @@ async def create_project(body: ProjectCreate, db: DbSession, user: Collaboration
     if company.status == "pending_license" or not ent.is_company_unlocked(company):
         return fail(403, 40310, "需要有效 License 后方可使用")
     if not ent.has_feature(company, "project_tree"):
-        return fail(403, 40312, "功能未开通: project_tree")
+        return fail(403, 40312, "当前企业尚未开通项目协作功能")
     try:
         p = await psvc.create_project(
-            db, company=company, name=body.name, creator_user_id=user.id
+            db,
+            company=company,
+            name=body.name,
+            creator_user_id=user.id,
+            init_owner_root=body.init_owner_root,
         )
     except PermissionError as e:
         msg = str(e)
         if msg == "license_required":
-            return fail(403, 40310, "需要有效 License 后方可使用")
+            return fail(403, 40310, "当前企业需要有效授权后才能创建项目")
         if msg == "feature_off":
-            return fail(403, 40312, "功能未开通: project_tree")
+            return fail(403, 40312, "当前企业尚未开通项目协作功能")
         if msg.startswith("quota:"):
             return fail(409, 40901, "项目配额已满")
         return fail(403, 40300, msg)
     await db.commit()
     await db.refresh(p)
-    return ResponseData(data=_project_dto(p))
+    return ResponseData(data=_project_dto(p, my_role="pm", member_count=1))
 
 
 @router.get("/projects")
@@ -163,7 +167,31 @@ async def list_projects(
                 .limit(page_size)
             )
         ).scalars().all()
-        items = [_project_dto(p) for p in rows]
+        role_map: dict[int, str] = {}
+        if rows:
+            pm_rows = (
+                await db.execute(
+                    select(ProjectMember.project_id, ProjectMember.role).where(
+                        ProjectMember.project_id.in_([p.id for p in rows]),
+                        ProjectMember.user_id == user.id,
+                        ProjectMember.left_at.is_(None),
+                    )
+                )
+            ).all()
+            role_map = {pid: role for pid, role in pm_rows}
+        items = []
+        for p in rows:
+            my_role = role_map.get(p.id)
+            can_enter = bool(my_role is not None or m.is_super_admin)
+            access_mode = (
+                "member"
+                if my_role is not None
+                else ("admin" if m.is_super_admin else "directory_only")
+            )
+            dto = _project_dto(p, my_role=my_role)
+            dto["can_enter"] = can_enter
+            dto["access_mode"] = access_mode
+            items.append(dto)
     else:
         q = (
             select(Project, ProjectMember)
@@ -179,7 +207,10 @@ async def list_projects(
         all_rows = (await db.execute(q)).all()
         total = len(all_rows)
         page_rows = all_rows[(page - 1) * page_size : page * page_size]
-        items = [_project_dto(p, my_role=pm.role) for p, pm in page_rows]
+        items = [
+            {**_project_dto(p, my_role=pm.role), "can_enter": True, "access_mode": "member"}
+            for p, pm in page_rows
+        ]
 
     return ResponseData(
         data={
@@ -227,6 +258,205 @@ async def get_project(project_id: int, db: DbSession, user: CurrentUser):
                  (user.id in (p.created_by, p.pm_user_id) or pm and pm.role == 'pm'))},
             user.id,
         )
+    )
+
+
+@router.get("/projects/{project_id}/onboarding", summary="获取项目启动 6 步事实驱动引导状态")
+async def get_project_onboarding(project_id: int, db: DbSession, user: CurrentUser):
+    """基于真实业务数据统计项目启动引导完成情况，不依赖前端点击标记。"""
+    p = await _get_project(db, project_id)
+    if not p:
+        return fail(404, 40400, "项目不存在")
+    m = await _active_membership(db, p.company_id, user.id)
+    if not m:
+        return fail(403, 40302, "非本公司成员")
+    pm = (
+        await db.execute(
+            select(ProjectMember).where(
+                ProjectMember.project_id == p.id,
+                ProjectMember.user_id == user.id,
+                ProjectMember.left_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if not pm and not m.is_super_admin:
+        return fail(403, 40301, "非项目成员")
+
+    from app.models.evidence import EvidencePackage
+    from app.models.personal_knowledge import PersonalKnowledgeEntry
+    from app.models.report import AgentReport
+    from app.models.task import Task
+    from app.models.tree import NodeType
+    from app.models.wiki import ProjectWikiEntry
+
+    tasks_count = (
+        await db.execute(
+            select(func.count())
+            .select_from(Task)
+            .where(Task.project_id == p.id, Task.is_deleted.is_(False))
+        )
+    ).scalar() or 0
+
+    members_count = (
+        await db.execute(
+            select(func.count())
+            .select_from(ProjectMember)
+            .where(ProjectMember.project_id == p.id, ProjectMember.left_at.is_(None))
+        )
+    ).scalar() or 0
+
+    person_type_ids = list(
+        (await db.execute(select(NodeType.id).where(NodeType.key == "person")))
+        .scalars()
+        .all()
+    )
+    axis_people_count = 0
+    has_pm_root = False
+    if person_type_ids:
+        axis_people_count = (
+            await db.execute(
+                select(func.count())
+                .select_from(TreeNode)
+                .where(
+                    TreeNode.project_id == p.id,
+                    TreeNode.is_deleted.is_(False),
+                    TreeNode.node_type_id.in_(person_type_ids),
+                )
+            )
+        ).scalar() or 0
+        has_pm_root = bool(
+            (
+                await db.execute(
+                    select(TreeNode.id)
+                    .where(
+                        TreeNode.project_id == p.id,
+                        TreeNode.is_deleted.is_(False),
+                        TreeNode.parent_id.is_(None),
+                        TreeNode.node_type_id.in_(person_type_ids),
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+        )
+
+    axis_matters_count = (
+        await db.execute(
+            select(func.count())
+            .select_from(TreeNode)
+            .where(
+                TreeNode.project_id == p.id,
+                TreeNode.is_deleted.is_(False),
+                ~TreeNode.node_type_id.in_(person_type_ids) if person_type_ids else True,
+            )
+        )
+    ).scalar() or 0
+
+    adopted_evidence_count = (
+        await db.execute(
+            select(func.count())
+            .select_from(EvidencePackage)
+            .where(
+                EvidencePackage.project_id == p.id,
+                EvidencePackage.status == "adopted",
+            )
+        )
+    ).scalar() or 0
+
+    reviewed_evidence_count = (
+        await db.execute(
+            select(func.count())
+            .select_from(EvidencePackage)
+            .where(
+                EvidencePackage.project_id == p.id,
+                EvidencePackage.status.in_(("adopted", "rejected")),
+            )
+        )
+    ).scalar() or 0
+
+    from app.models.report import ProjectReportEnvelope
+
+    published_summaries_count = (
+        await db.execute(
+            select(func.count())
+            .select_from(ProjectReportEnvelope)
+            .where(
+                ProjectReportEnvelope.project_id == p.id,
+                ProjectReportEnvelope.status == "published",
+            )
+        )
+    ).scalar() or 0
+
+    published_reports_count = (
+        await db.execute(
+            select(func.count())
+            .select_from(AgentReport)
+            .where(
+                AgentReport.project_id == p.id,
+                AgentReport.status.in_(("submitted", "published", "aggregated")),
+            )
+        )
+    ).scalar() or 0
+
+    wiki_count = (
+        await db.execute(
+            select(func.count())
+            .select_from(ProjectWikiEntry)
+            .where(ProjectWikiEntry.project_id == p.id)
+        )
+    ).scalar() or 0
+    pk_count = (
+        await db.execute(
+            select(func.count())
+            .select_from(PersonalKnowledgeEntry)
+            .where(PersonalKnowledgeEntry.project_id == p.id)
+        )
+    ).scalar() or 0
+    knowledge_count = int(wiki_count) + int(pk_count)
+
+    has_task = int(tasks_count) > 0
+    has_teammate = int(members_count) > 1
+    has_axis_delegation = int(axis_people_count) > 1 or int(axis_matters_count) > 0
+    has_adopted_evidence = int(adopted_evidence_count) > 0
+    has_reviewed_evidence = int(reviewed_evidence_count) > 0
+    has_published_report = int(published_summaries_count) > 0 or int(published_reports_count) > 0
+    has_knowledge = knowledge_count > 0
+
+    steps = {
+        "has_task": has_task,
+        "has_teammate": has_teammate,
+        "has_member": has_teammate,
+        "has_pm_root": has_pm_root,
+        "has_root": has_pm_root,
+        "has_axis_delegation": has_axis_delegation,
+        "has_responsibility": has_axis_delegation,
+        "has_adopted_evidence": has_adopted_evidence,
+        "has_reviewed_evidence": has_reviewed_evidence,
+        "has_published_report": has_published_report,
+        "has_knowledge": has_knowledge,
+    }
+    return ResponseData(
+        data={
+            "project_id": p.id,
+            "project_name": p.name,
+            "is_pm": bool(
+                user.id in (p.pm_user_id, p.created_by)
+                or (pm and pm.role == "pm")
+                or m.is_super_admin
+            ),
+            "is_company_admin": bool(m.is_super_admin),
+            "has_pm_root": has_pm_root,
+            "steps": steps,
+            **steps,
+            "counts": {
+                "tasks": int(tasks_count),
+                "members": int(members_count),
+                "axis_people": int(axis_people_count),
+                "axis_matters": int(axis_matters_count),
+                "adopted_evidence": int(adopted_evidence_count),
+                "published_reports": int(published_reports_count),
+                "knowledge_items": knowledge_count,
+            },
+        }
     )
 
 
@@ -453,7 +683,7 @@ async def create_invitation(
     if not await acl.can(db, user.id, p.company_id, "member.pull", project_id=p.id):
         return fail(403, 40305, "需要 PM")
     if not body.user_id and not body.email:
-        return fail(422, 42200, "user_id 与 email 二选一")
+        return fail(422, 42200, "请提供受邀成员或受邀邮箱")
     inv = await psvc.create_invitation(
         db, p, invitee_user_id=body.user_id, invitee_email=body.email
     )

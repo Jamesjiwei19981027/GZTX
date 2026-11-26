@@ -65,6 +65,8 @@ class LegacyReportGenerateBody(BaseModel):
 class LegacyReportSubmitBody(BaseModel):
     summary: str | None = None
     sources: list[AgentReportSourceBody] = Field(default_factory=list)
+    payload: dict | None = None
+    expected_version: int | None = None
 
 
 class ReportReviewBody(BaseModel):
@@ -74,13 +76,15 @@ class ReportReviewBody(BaseModel):
 
 def _report_record_dto(report: AgentReport, *, viewer_user_id: int, sources: list[dict], can_review: bool = False) -> dict:
     payload = report.payload_json or {}
+    version = int(payload.get("revision") or 0)
     if report.author_user_id != viewer_user_id:
         payload = {key: value for key, value in payload.items() if key in (
-            "context_scope", "grounded", "model_provider", "node_status", "progress_status", "status_label", "conflicts", "conflict", "review",
+            "context_scope", "grounded", "model_provider", "node_status", "progress_status", "status_label", "conflicts", "conflict", "review", "revision",
         )}
     return {
         "id": report.id, "report_id": report.id, "project_id": report.project_id, "binding_id": report.binding_id,
         "status": report.status, "summary_text": report.summary_text, "summary": report.summary_text, "content": report.summary_text,
+        "version": version, "draft_version": version,
         "author_user_id": report.author_user_id, "parent_user_id": report.parent_user_id,
         "created_at": report.created_at.isoformat() if report.created_at else None,
         "submitted_at": report.submitted_at.isoformat() if report.submitted_at else None,
@@ -267,6 +271,8 @@ async def submit_agent_report(
             payload=body.payload,
         )
     except ValueError as e:
+        if str(e) == "report_already_submitted_conflict":
+            return fail(409, 40910, "该汇报已在其他设备提交，请刷新后再核对是否需要修订")
         return fail(422, 42200, str(e))
     await db.commit()
     return ResponseData(data={
@@ -293,7 +299,7 @@ async def generate_agent_report(
     stmt = select(ProjectAgentBinding).where(
         ProjectAgentBinding.project_id == p.id,
         ProjectAgentBinding.user_id == user.id,
-        ProjectAgentBinding.role == "member",
+        ProjectAgentBinding.role.in_(("member", "project")),
         ProjectAgentBinding.is_active.is_(True),
     )
     if body.binding_id is not None:
@@ -390,6 +396,8 @@ async def aggregate_agent_reports(project_id: int, db: DbSession, user: CurrentU
     try:
         envelope = await aggregate_project_report(db, project_id=p.id, actor_user_id=user.id)
     except ValueError as e:
+        if str(e) == "report_already_submitted_conflict":
+            return fail(409, 40910, "该汇报已在其他设备提交，请刷新后再核对是否需要修订")
         return fail(422, 42200, str(e))
     await db.commit()
     return ResponseData(data={
@@ -472,6 +480,8 @@ async def aggregate_leadership_reports(
             project_ids=body.project_ids,
         )
     except ValueError as e:
+        if str(e) == "report_already_submitted_conflict":
+            return fail(409, 40910, "该汇报已在其他设备提交，请刷新后再核对是否需要修订")
         return fail(422, 42200, str(e))
     await db.commit()
     return ResponseData(
@@ -602,7 +612,7 @@ async def legacy_generate_report(body: LegacyReportGenerateBody, db: DbSession, 
         .join(ProjectMember, ProjectMember.project_id == ProjectAgentBinding.project_id)
         .where(
             ProjectAgentBinding.user_id == user.id,
-            ProjectAgentBinding.role == "member",
+            ProjectAgentBinding.role.in_(("member", "project")),
             ProjectAgentBinding.is_active.is_(True),
             ProjectMember.user_id == user.id,
             ProjectMember.left_at.is_(None),
@@ -673,6 +683,7 @@ async def legacy_submit_report(report_id: int, body: LegacyReportSubmitBody, db:
     summary = (body.summary or report.summary_text or "").strip()
     if not summary:
         summary = "已提交当前项目智能体掌握的资料，待补充详细进展。"
+    merged_payload = {**(report.payload_json or {}), **(body.payload or {})}
     try:
         submitted = await submit_member_report(
             db,
@@ -680,10 +691,13 @@ async def legacy_submit_report(report_id: int, body: LegacyReportSubmitBody, db:
             author_user_id=user.id,
             summary=summary,
             sources=[s.model_dump() for s in body.sources],
-            payload=report.payload_json or {},
+            payload=merged_payload,
             report_id=report.id,
+            expected_version=body.expected_version,
         )
     except ValueError as e:
+        if str(e) == "report_already_submitted_conflict":
+            return fail(409, 40910, "该汇报已在其他设备提交，请刷新后再核对是否需要修订")
         return fail(422, 42200, str(e))
     await db.commit()
     return ResponseData(data=await _legacy_report_dto(db, submitted, viewer_user_id=user.id))
@@ -949,7 +963,11 @@ async def save_progress_note_as_draft(
         from app.services.progress_attachments import resolve_attachments
 
         attachments = await resolve_attachments(
-            db, user_id=user.id, file_ids=body.file_ids, company_id=p.company_id
+            db,
+            user_id=user.id,
+            file_ids=body.file_ids,
+            company_id=p.company_id,
+            project_id=p.id,
         )
         draft = await append_progress_note_to_draft(
             db, project_id=p.id, user_id=user.id, text=body.text, attachments=attachments
@@ -957,6 +975,8 @@ async def save_progress_note_as_draft(
     except PermissionError:
         return fail(403, 40300, "非项目成员")
     except ValueError as e:
+        if str(e) == "report_already_submitted_conflict":
+            return fail(409, 40910, "该汇报已在其他设备提交，请刷新后再核对是否需要修订")
         return fail(422, 42200, str(e))
     await db.commit()
     return ResponseData(

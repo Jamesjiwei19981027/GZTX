@@ -34,10 +34,17 @@ async def allowed_work_contacts(db, company_id: int, user_id: int, project_id: i
         owners = {}
         if nodes:
             for nid, uid in (await db.execute(select(NodeAssignment.node_id, NodeAssignment.user_id).where(
-                NodeAssignment.node_id.in_([n.id for n in nodes]), NodeAssignment.role_key == 'primary',
+                NodeAssignment.node_id.in_([n.id for n in nodes]),
+                NodeAssignment.role_key.in_(('primary', 'collaborator')),
             ))).all():
                 owners.setdefault(nid, set()).add(uid)
         mine = [n for n in nodes if user_id in owners.get(n.id, set())]
+        if not mine:
+            # 刚入项目尚未挂进人轴的新人至少可联系项目负责人，项目尚未搭人轴时可联系同项目成员
+            if project.pm_user_id and project.pm_user_id in members:
+                eligible.add(project.pm_user_id)
+            if not nodes:
+                eligible.update(members)
         for own in mine:
             if own.parent_id is None and project.pm_user_id:
                 eligible.add(project.pm_user_id)

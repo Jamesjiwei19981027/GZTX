@@ -91,7 +91,7 @@ async def test_report_receiver_review_persists_notifies_and_member_reads(client,
         data = read.json()["data"]
         row = next(row for row in data["items"] if row["id"] == report.id) if "items" in data else data
         assert row["review"] == review and row["payload_json"]["review"] == review
-        assert row["status"] == "submitted"
+        assert row["status"] == "revision_required"
     repeated = await client.post(f'/api/v1/reports/{report.id}/review', json=body, headers=headers(setup["users"]["receiver"]))
     assert repeated.status_code == 200
     jobs = (await db_session.execute(select(NotifyJob).where(NotifyJob.template_key == "agent.report.reviewed"))).scalars().all()
@@ -101,9 +101,11 @@ async def test_report_receiver_review_persists_notifies_and_member_reads(client,
     assert "退回" in render_template(jobs[0].template_key, jobs[0].payload_json)
     approved = await client.post(f'/api/v1/reports/{report.id}/review', json={"decision": "approved", "comment": "已核实"}, headers=headers(setup["users"]["pm"]))
     assert approved.status_code == 200 and approved.json()["data"]["review"]["decision"] == "approved"
+    assert approved.json()["data"]["status"] == "submitted"
     resubmitted = await client.post(f'/api/v1/reports/{report.id}/submit', json={"summary": "尝试修改已提交汇报"}, headers=headers(setup["users"]["author"]))
-    assert resubmitted.status_code == 200
-    assert resubmitted.json()["data"]["review"]["decision"] == "approved"
+    assert resubmitted.status_code == 409
+    after_check = await client.get(f'/api/v1/reports/{report.id}', headers=headers(setup["users"]["author"]))
+    assert after_check.json()["data"]["review"]["decision"] == "approved"
 
 
 @pytest.mark.asyncio

@@ -88,23 +88,23 @@ async def test_sync_own_sources_idempotent_preserves_edits_and_deleted_tombstone
     package_id = await sources(db_session, ids)
     first = await async_client.post(url(ids, "/sync"), headers=ids["member_headers"], json={})
     assert first.status_code == 200, first.text
-    assert first.json()["data"]["created"] == 5
+    assert first.json()["data"]["created"] == 6
     catalog = (await async_client.get(url(ids), headers=ids["member_headers"])).json()["data"]
     text = " ".join(entry["body_text"] for entry in catalog["entries"])
-    for marker in ("OWN_PACKAGE", "OWN_FILE_BODY", "OWN_UNATTACHED_FILE", "OWN_REPORT", "OWN_MESSAGE"):
+    for marker in ("OWN_PACKAGE", "OWN_FILE_BODY", "OWN_UNATTACHED_FILE", "OWN_REPORT", "OWN_MESSAGE", "ASSISTANT_MUST_NOT_IMPORT"):
         assert marker in text
-    assert "FOREIGN" not in text and "ASSISTANT_MUST_NOT_IMPORT" not in text
+    assert "FOREIGN" not in text
     imported = next(e for e in catalog["entries"] if e["source_id"] == package_id and e["source_type"] == "evidence_package")
     assert imported["source_ref"]["package_id"] == package_id
     assert any(e["source_type"] == "evidence_file" and "file_id" in e["source_ref"] for e in catalog["entries"])
     await async_client.patch(url(ids, f"/entries/{imported['id']}"), headers=ids["member_headers"], json={"body_text": "MY_EDIT survives sync"})
     second = await async_client.post(url(ids, "/sync"), headers=ids["member_headers"], json={})
-    assert second.json()["data"] == {"created": 0, "skipped": 5}
+    assert second.json()["data"] == {"created": 0, "updated": 0, "skipped": 6}
     catalog = (await async_client.get(url(ids), headers=ids["member_headers"])).json()["data"]
     assert next(e for e in catalog["entries"] if e["id"] == imported["id"])["body_text"] == "MY_EDIT survives sync"
     await async_client.delete(url(ids, f"/entries/{imported['id']}"), headers=ids["member_headers"])
     third = await async_client.post(url(ids, "/sync"), headers=ids["member_headers"], json={})
-    assert third.json()["data"] == {"created": 0, "skipped": 5}
+    assert third.json()["data"] == {"created": 0, "updated": 0, "skipped": 6}
     assert await db_session.get(EvidencePackage, package_id) is not None
     assert (await db_session.execute(select(func.count()).select_from(KnowledgeChunk))).scalar_one() == 0
 
@@ -180,7 +180,7 @@ async def test_import_rejects_other_project_company_and_mismatched_file_text(asy
     await db_session.commit()
     response = await async_client.post(url(ids, "/sync"), headers=ids["member_headers"], json={})
     assert response.status_code == 200, response.text
-    assert response.json()["data"]["created"] == 5
+    assert response.json()["data"]["created"] == 6
     catalog = (await async_client.get(url(ids), headers=ids["member_headers"])).json()["data"]
     assert "OUT_OF_SCOPE" not in str(catalog) and "MISMATCHED" not in str(catalog)
     # Foreign company entries remain inaccessible even to this owner when the URL names the original project.
@@ -212,14 +212,14 @@ async def test_late_extracted_and_new_attachments_import_without_overwriting_edi
     extracted = EvidenceFileText(evidence_file_id=file.id, company_id=ids["company_id"], project_id=ids["project_id"], status="pending")
     db_session.add(extracted); await db_session.commit()
     initial = await async_client.post(url(ids, "/sync"), headers=ids["member_headers"], json={})
-    assert initial.json()["data"] == {"created": 1, "skipped": 0}
+    assert initial.json()["data"] == {"created": 1, "updated": 0, "skipped": 0}
     catalog = (await async_client.get(url(ids), headers=ids["member_headers"])).json()["data"]
     package_entry = catalog["entries"][0]
     await async_client.patch(url(ids, f"/entries/{package_entry['id']}"), headers=ids["member_headers"], json={"body_text": "MY_PACKAGE_EDIT"})
     extracted.status, extracted.text_md = "succeeded", "LATE_EXTRACTION_BODY"
     await db_session.commit()
     late = await async_client.post(url(ids, "/sync"), headers=ids["member_headers"], json={})
-    assert late.json()["data"] == {"created": 1, "skipped": 1}
+    assert late.json()["data"] == {"created": 1, "updated": 0, "skipped": 1}
     catalog = (await async_client.get(url(ids), headers=ids["member_headers"])).json()["data"]
     file_entry = next(entry for entry in catalog["entries"] if entry["source_type"] == "evidence_file")
     assert file_entry["body_text"] == "LATE_EXTRACTION_BODY"
@@ -229,20 +229,20 @@ async def test_late_extracted_and_new_attachments_import_without_overwriting_edi
     extracted.text_md = "CHANGED_SOURCE_BODY"
     await db_session.commit()
     again = await async_client.post(url(ids, "/sync"), headers=ids["member_headers"], json={})
-    assert again.json()["data"] == {"created": 0, "skipped": 2}
+    assert again.json()["data"] == {"created": 0, "updated": 0, "skipped": 2}
     catalog = (await async_client.get(url(ids), headers=ids["member_headers"])).json()["data"]
     assert next(entry for entry in catalog["entries"] if entry["id"] == file_entry["id"])["body_text"] == "MY_FILE_EDIT"
     for entry in (package_entry, file_entry):
         await async_client.delete(url(ids, f"/entries/{entry['id']}"), headers=ids["member_headers"])
     tombstones = await async_client.post(url(ids, "/sync"), headers=ids["member_headers"], json={})
-    assert tombstones.json()["data"] == {"created": 0, "skipped": 2}
+    assert tombstones.json()["data"] == {"created": 0, "updated": 0, "skipped": 2}
     new_file = EvidenceFile(company_id=ids["company_id"], project_id=ids["project_id"], package_id=package.id,
         uploader_user_id=ids["member_user_id"], storage_key="new-attachment", original_name="新增附件.txt")
     db_session.add(new_file); await db_session.flush()
     db_session.add(EvidenceFileText(evidence_file_id=new_file.id, company_id=ids["company_id"], project_id=ids["project_id"], status="succeeded", text_md="NEW_ATTACHMENT_BODY"))
     await db_session.commit()
     new_attachment = await async_client.post(url(ids, "/sync"), headers=ids["member_headers"], json={})
-    assert new_attachment.json()["data"] == {"created": 1, "skipped": 2}
+    assert new_attachment.json()["data"] == {"created": 1, "updated": 0, "skipped": 2}
     catalog = (await async_client.get(url(ids), headers=ids["member_headers"])).json()["data"]
     assert len(catalog["entries"]) == 1 and catalog["entries"][0]["body_text"] == "NEW_ATTACHMENT_BODY"
     assert await db_session.get(EvidencePackage, package.id) is not None

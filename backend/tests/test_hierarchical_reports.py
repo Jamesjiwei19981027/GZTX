@@ -264,8 +264,8 @@ async def test_leadership_envelope_is_project_scoped_and_marks_missing_ai(db_ses
     db_session.add_all([b1, b2])
     await db_session.flush()
     db_session.add_all([
-        ProjectReportEnvelope(company_id=company.id, project_id=p1.id, project_binding_id=b1.id, summary_text="P1 已完成", payload_json={"source_count": 2}),
-        ProjectReportEnvelope(company_id=company.id, project_id=p2.id, project_binding_id=b2.id, summary_text="P2 有风险", payload_json={"source_count": 1}),
+        ProjectReportEnvelope(company_id=company.id, project_id=p1.id, project_binding_id=b1.id, status="published", summary_text="P1 已完成", payload_json={"source_count": 2}),
+        ProjectReportEnvelope(company_id=company.id, project_id=p2.id, project_binding_id=b2.id, status="published", summary_text="P2 有风险", payload_json={"source_count": 1}),
     ])
     await db_session.commit()
 

@@ -123,7 +123,11 @@ async def create_entry(project_id: int, body: EntryCreate, db: DbSession, user: 
     from app.services.progress_attachments import resolve_attachments
 
     attachments = await resolve_attachments(
-        db, user_id=user.id, file_ids=body.file_ids, company_id=project.company_id
+        db,
+        user_id=user.id,
+        file_ids=body.file_ids,
+        company_id=project.company_id,
+        project_id=project.id,
     )
     row = PersonalKnowledgeEntry(company_id=project.company_id, project_id=project.id,
         owner_user_id=user.id, title=body.title, body_text=body.body_text, tags_json=body.tags,

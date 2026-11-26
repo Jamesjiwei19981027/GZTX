@@ -182,13 +182,14 @@ async def test_responsible_scope_honors_item_assignment_and_project_membership(a
         json={"user_id": seed_ids["member_user_id"], "role": "member"},
         headers=seed_ids["org_leader_headers"],
     )
-    root = await async_client.post(f'/api/v1/projects/{pid}/nodes', headers=seed_ids['org_leader_headers'], json={
-        'parent_id': None, 'node_type_key': 'person', 'title': '终责责任域',
-        'assignees': [{'user_id': seed_ids['admin_user_id'], 'role_key': 'primary'}],
+    tree = await async_client.get(f'/api/v1/projects/{pid}/tree', headers=seed_ids['org_leader_headers'])
+    assert tree.status_code == 200, tree.text
+    root_id = tree.json()['data']['nodes'][0]['id']
+    root = await async_client.patch(f'/api/v1/nodes/{root_id}', headers=seed_ids['org_leader_headers'], json={
+        'title': '终责责任域',
         'responsibility_permissions': {'evidence_submit': 'responsible'},
     })
     assert root.status_code == 200, root.text
-    root_id = root.json()['data']['id']
     item = await async_client.post(f'/api/v1/projects/{pid}/nodes', headers=seed_ids['org_leader_headers'], json={
         'parent_id': root_id, 'node_type_key': 'work_item', 'title': '独立指派事项',
     })

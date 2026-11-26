@@ -73,7 +73,8 @@ async def test_complete_recurring_template_creates_next_instance(
     assert nxt["title"] == "每日站会"
     assert nxt["description"] == "10 分钟同步"
     assert nxt["priority"] == 2
-    assert nxt["is_recurring"] is False
+    assert nxt["is_recurring"] is True
+    assert nxt["recurrence_rule"] == {"frequency": "daily", "interval": 1}
     assert nxt["due_date"].startswith("2026-08-14T09:30:00"), "日期+1 且保留原时刻"
     assert [t["name"] for t in nxt["tags"]] == ["例行"]
 

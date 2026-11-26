@@ -56,6 +56,40 @@ async def append_progress(
     rec.after_json = snapshot
     node.progress_json = snapshot
 
+    # 同步回写挂载在该人轴节点上的项目投影待办状态，避免人轴已完成但待办列表永远显示未完成
+    try:
+        from sqlalchemy import select
+        from app.models.task import Task
+
+        node_status = str(snapshot.get("status") or "").lower()
+        node_percent = snapshot.get("percent")
+        is_done = node_status in ("done", "completed", "reached") or (
+            isinstance(node_percent, (int, float)) and node_percent >= 100
+        )
+        is_in_progress = node_status in ("in_progress", "at_risk") or (
+            isinstance(node_percent, (int, float)) and 0 < node_percent < 100
+        )
+        target_task_status = (
+            Task.STATUS_DONE
+            if is_done
+            else (Task.STATUS_IN_PROGRESS if is_in_progress else Task.STATUS_TODO)
+        )
+        linked_tasks = (
+            await db.execute(
+                select(Task).where(
+                    Task.project_node_id == node_id,
+                    Task.origin == "project_link",
+                    Task.is_deleted.is_(False),
+                )
+            )
+        ).scalars().all()
+        now_naive = datetime.utcnow()
+        for t in linked_tasks:
+            t.status = target_task_status
+            t.completed_at = now_naive if target_task_status == Task.STATUS_DONE else None
+    except Exception:
+        pass
+
     db.add(
         AuditLog(
             company_id=company_id,

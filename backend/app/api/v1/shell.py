@@ -223,7 +223,7 @@ def _collab_file_path(storage_key: str) -> Path:
     root = Path(settings.UPLOAD_DIR).resolve()
     path = (root / storage_key).resolve()
     if root not in path.parents:
-        raise HTTPException(status_code=404, detail="file not found")
+        raise HTTPException(status_code=404, detail="文件不存在")
     return path
 
 
@@ -238,15 +238,15 @@ async def _store_collab_file(
 ) -> CollabFile:
     filename = Path(file.filename or "").name
     if not filename:
-        raise HTTPException(status_code=400, detail="file name is required")
+        raise HTTPException(status_code=400, detail="缺少文件名")
     extension = Path(filename).suffix.lower()
     if extension not in ALLOWED_COLLAB_EXTENSIONS:
-        raise HTTPException(status_code=415, detail="unsupported collaboration file type")
+        raise HTTPException(status_code=415, detail="不支持的文件格式")
     content = await file.read(MAX_COLLAB_FILE_SIZE + 1)
     if not content:
-        raise HTTPException(status_code=400, detail="file is empty")
+        raise HTTPException(status_code=400, detail="文件内容为空")
     if len(content) > MAX_COLLAB_FILE_SIZE:
-        raise HTTPException(status_code=413, detail="collaboration file exceeds 20 MiB")
+        raise HTTPException(status_code=413, detail="文件大小不能超过 20 MB")
 
     safe_name = filename[:255]
     storage_key = f"collab/{company_id}/{owner_user_id}/{uuid.uuid4().hex}{extension}"
@@ -293,7 +293,7 @@ async def _bind_collab_files(
         )
     ).scalars().all()
     if {row.id for row in rows} != set(ids):
-        raise HTTPException(status_code=422, detail="invalid or already bound collaboration file")
+        raise HTTPException(status_code=422, detail="附件无效或已被其他消息使用")
     by_id = {row.id: row for row in rows}
     metadata = []
     for file_id in ids:

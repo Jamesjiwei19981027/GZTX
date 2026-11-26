@@ -8,10 +8,12 @@ from pydantic import BaseModel, Field
 class ProjectCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     company_id: int
+    init_owner_root: bool = True
 
 
 class AssignPmBody(BaseModel):
     user_id: int
+    transfer_axis_root: bool = True
 
 
 class ProjectPatch(BaseModel):

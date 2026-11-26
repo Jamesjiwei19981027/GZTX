@@ -114,7 +114,7 @@ class JPushClient:
             return False
 
 
-def send_push(alias: str, title: str, content: str) -> bool:
+def send_push(alias: str, title: str, content: str, extras: Optional[dict] = None) -> bool:
     """Convenience function to send push."""
     client = JPushClient()
-    return client.send_to_alias(alias, title, content)
+    return client.send_to_alias(alias, title, content, extras=extras)

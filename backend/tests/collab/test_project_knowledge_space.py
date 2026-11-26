@@ -182,7 +182,7 @@ async def test_sources_must_be_published_selected_current_project_and_bounded(as
     for page_ids in [[pages[2].id], [pages[3].id], [foreign_pages[0].id], [foreign_pages[1].id], [pages[0].id, 999999]]:
         response = await async_client.post(url(ids, "/summaries"), headers=ids["member_headers"], json={"page_ids": page_ids})
         assert response.status_code == 404, response.text
-    for page_ids in [[], [pages[0].id] * 21]:
+    for page_ids in [[], [pages[0].id] * 51]:
         response = await async_client.post(url(ids, "/summaries"), headers=ids["member_headers"], json={"page_ids": page_ids})
         assert response.status_code == 422
     pages[0].body_text = "X" * 60001

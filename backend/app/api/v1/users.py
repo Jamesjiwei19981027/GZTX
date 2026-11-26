@@ -29,6 +29,7 @@ class BindEmailRequest(BaseModel):
 class AccountDeleteRequest(BaseModel):
     password: str = ""
     confirmation: str
+    email_code: str = ""
 
 
 @router.get("/me", response_model=ResponseData)
@@ -189,11 +190,28 @@ async def get_billing_summary(db: DbSession, user: CurrentUser):
 
 @router.post("/me/delete", response_model=ResponseData)
 async def delete_my_account(data: AccountDeleteRequest, db: DbSession, user: CurrentUser):
-    """注销当前账号"""
-    if data.confirmation.strip().upper() != "DELETE":
-        raise HTTPException(status_code=422, detail="请输入 DELETE 以确认")
-    if user.password_hash and not verify_password(data.password, user.password_hash):
-        raise HTTPException(status_code=400, detail="密码错误")
+    """注销当前账号（支持密码确认，或免密/第三方登录用户凭邮箱验证码确认）"""
+    conf = (data.confirmation or "").strip()
+    if conf.upper() != "DELETE" and conf != "注销":
+        raise HTTPException(status_code=422, detail="请输入 DELETE 或「注销」以确认")
+    if data.email_code and data.email_code.strip():
+        if not user.email:
+            raise HTTPException(status_code=400, detail="当前账号未绑定邮箱，无法使用邮箱验证码确认")
+        from app.services.verification import VerificationError, consume_code
+
+        try:
+            await consume_code(
+                db,
+                channel="email",
+                target=user.email,
+                purpose="delete_account",
+                code=data.email_code.strip(),
+            )
+        except VerificationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    elif user.password_hash:
+        if not verify_password(data.password, user.password_hash):
+            raise HTTPException(status_code=400, detail="密码错误")
 
     from datetime import datetime, timezone
 
@@ -317,6 +335,7 @@ async def bind_user_email(data: BindEmailRequest, db: DbSession, user: CurrentUs
 class VerifySendRequest(BaseModel):
     channel: str  # email | sms
     target: str
+    purpose: str = "bind"  # bind | delete_account
 
 
 class VerifyConfirmRequest(BaseModel):
@@ -350,23 +369,50 @@ async def send_bind_code(
     from app.services.verification import VerificationError, normalize_target, send_code
 
     channel = data.channel.strip().lower()
+    purpose = (data.purpose or "bind").strip().lower()
+    if purpose not in ("bind", "delete_account"):
+        raise HTTPException(status_code=422, detail="不支持的验证码用途")
     try:
         target = normalize_target(channel, data.target)
         await enforce_send_code(db, request, target)
-        # 目标已被其他账号占用则拒绝
-        if channel == "email":
-            other = (
-                await db.execute(select(User).where(User.email == target))
-            ).scalar_one_or_none()
+        if purpose == "bind":
+            # 目标已被其他账号占用则拒绝
+            if channel == "email":
+                other = (
+                    await db.execute(select(User).where(User.email == target))
+                ).scalar_one_or_none()
+            else:
+                other = (
+                    await db.execute(select(User).where(User.phone == target))
+                ).scalar_one_or_none()
+            if other and other.id != user.id:
+                raise HTTPException(status_code=409, detail="该邮箱/手机号已被其他账号绑定")
         else:
-            other = (
-                await db.execute(select(User).where(User.phone == target))
-            ).scalar_one_or_none()
-        if other and other.id != user.id:
-            raise HTTPException(status_code=409, detail="该邮箱/手机号已被其他账号绑定")
+            # delete_account 只能往当前账号自己绑定的邮箱发送
+            if channel != "email" or not user.email or user.email.strip().lower() != target.lower():
+                raise HTTPException(status_code=400, detail="请向当前账号绑定的邮箱发送注销验证码")
+
+        from app.models.company import CompanyMembership
+
+        mem_cid = (
+            await db.execute(
+                select(CompanyMembership.company_id)
+                .where(
+                    CompanyMembership.user_id == user.id,
+                    CompanyMembership.status == "active",
+                )
+                .order_by(CompanyMembership.id.asc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
 
         result = await send_code(
-            db, channel=channel, target=target, purpose="bind", user_id=user.id
+            db,
+            channel=channel,
+            target=target,
+            purpose=purpose,
+            user_id=user.id,
+            company_id=mem_cid,
         )
     except VerificationError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e

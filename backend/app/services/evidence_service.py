@@ -22,6 +22,64 @@ from app.services.storage.local import LocalStorage
 from app.services.storage.router import StorageRouter
 
 
+class ProgressConflictError(Exception):
+    """后审批旧材料试图将节点正式进度覆盖倒退时抛出。"""
+
+    def __init__(self, *, current: dict, proposed: dict, message: str):
+        super().__init__(message)
+        self.current = current
+        self.proposed = proposed
+        self.message = message
+
+
+def _progress_rank(progress: dict | None) -> tuple[int, int]:
+    """返回 (是否完成 0/1, 进度百分比 0..100) 用于检测旧材料倒退。"""
+    p = progress or {}
+    st = str(p.get("status") or "").lower()
+    done = 1 if st in ("done", "completed", "reached") else 0
+    try:
+        pct = max(0, min(100, int(p.get("percent") or (100 if done else 0))))
+    except (TypeError, ValueError):
+        pct = 100 if done else 0
+    return done, pct
+
+
+async def _collect_review_notify_users(
+    db: AsyncSession, *, company_id: int, project_id: int, submitter_user_id: int
+) -> list[int]:
+    """收集材料待审收件人：项目 PM + 当前有效且拥有 review.confirm 权限的受托人。"""
+    from app.models.delegation import DelegationGrant
+    from app.models.project import Project
+    from app.utils.datetime import as_utc
+
+    recipients: set[int] = set()
+    project = await db.get(Project, project_id)
+    pm_id = getattr(project, "pm_user_id", None) if project else None
+    if pm_id:
+        recipients.add(int(pm_id))
+
+    now_utc = datetime.now(timezone.utc)
+    grants = (
+        await db.execute(
+            select(DelegationGrant).where(
+                DelegationGrant.company_id == company_id,
+                DelegationGrant.status == "active",
+            )
+        )
+    ).scalars().all()
+    for g in grants:
+        if g.project_id is not None and g.project_id != project_id:
+            continue
+        if g.valid_to is not None and as_utc(g.valid_to) < now_utc:
+            continue
+        actions = set(g.actions_json or [])
+        if "review.confirm" in actions:
+            recipients.add(int(g.grantee_user_id))
+
+    recipients.discard(int(submitter_user_id))
+    return sorted(recipients)
+
+
 async def save_upload_file(
     db: AsyncSession,
     *,
@@ -215,10 +273,13 @@ async def run_evidence_judge(db: AsyncSession, job_id: int) -> AsyncJob:
         else:
             result = get_judge(prefer_llm=False).judge(**judge_args)
 
+        base_progress = deepcopy(node.progress_json or {})
         pkg.judge_result_json = {
             "decision": result.decision,
             "reason": result.reason,
             "confidence": result.confidence,
+            "base_progress": base_progress,
+            "base_record_id": base_progress.get("last_record_id"),
             "progress_after": result.progress_after,
             "wiki_draft": result.wiki_draft,
         }
@@ -241,16 +302,18 @@ async def run_evidence_judge(db: AsyncSession, job_id: int) -> AsyncJob:
             channels=["in_app", "wechat", "email"],
             project_id=pkg.project_id,
         )
-        # 通知项目负责人去确认（否则没人知道有材料待确认）
-        from app.models.project import Project
-
-        project = await db.get(Project, pkg.project_id)
-        pm_id = getattr(project, "pm_user_id", None) if project else None
-        if pm_id and pm_id != pkg.submitter_user_id:
+        # 通知项目负责人及当前有效的审核受托人去确认
+        reviewer_ids = await _collect_review_notify_users(
+            db,
+            company_id=pkg.company_id,
+            project_id=pkg.project_id,
+            submitter_user_id=pkg.submitter_user_id,
+        )
+        if reviewer_ids:
             await notify.enqueue(
                 db,
                 company_id=pkg.company_id,
-                user_ids=[pm_id],
+                user_ids=reviewer_ids,
                 template_key="evidence.awaiting_review",
                 payload={
                     "package_id": pkg.id,
@@ -297,6 +360,8 @@ async def adopt_evidence_package(
     package_id: int,
     reviewer_user_id: int,
     reason: str | None = None,
+    force_overwrite: bool = False,
+    progress_override: dict | None = None,
 ) -> EvidencePackage:
     pkg = await db.get(EvidencePackage, package_id)
     if not pkg:
@@ -306,10 +371,33 @@ async def adopt_evidence_package(
         raise ValueError("node_not_found")
 
     judge_result = pkg.judge_result_json or {}
-    progress_after = judge_result.get("progress_after")
     before = deepcopy(node.progress_json or {})
-    if not progress_after:
-        progress_after = deepcopy(before)
+    if progress_override is not None:
+        progress_after = {**before, **deepcopy(progress_override)}
+    else:
+        progress_after = judge_result.get("progress_after")
+        if not progress_after:
+            progress_after = deepcopy(before)
+        else:
+            progress_after = deepcopy(progress_after)
+            # 版本防倒退校验：若节点在材料判定之后已有新推进，且本次采纳会让进度倒退，默认拒绝覆盖
+            base_record_id = judge_result.get("base_record_id")
+            cur_record_id = before.get("last_record_id")
+            cur_rank = _progress_rank(before)
+            prop_rank = _progress_rank(progress_after)
+            node_advanced = (
+                (cur_record_id is not None and cur_record_id != base_record_id)
+                and prop_rank < cur_rank
+            )
+            if node_advanced and not force_overwrite:
+                raise ProgressConflictError(
+                    current=before,
+                    proposed=progress_after,
+                    message=(
+                        f"该事项当前进度（{cur_rank[1]}%）高于此材料提交时的建议进度（{prop_rank[1]}%），"
+                        "直接采纳会导致进度倒退。请确认是否强制覆盖或保留当前最新进度。"
+                    ),
+                )
 
     fq = await db.execute(
         select(EvidenceFile).where(EvidenceFile.package_id == pkg.id)

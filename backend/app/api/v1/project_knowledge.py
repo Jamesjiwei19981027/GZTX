@@ -23,7 +23,7 @@ class GrantBody(BaseModel):
 
 class SummaryBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    page_ids: list[Annotated[int, Field(strict=True, gt=0)]] = Field(min_length=1, max_length=20)
+    page_ids: list[Annotated[int, Field(strict=True, gt=0)]] = Field(min_length=1, max_length=50)
     instruction: str = Field(default="", max_length=2000)
 
     @field_validator("page_ids")

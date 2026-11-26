@@ -136,14 +136,35 @@ async def sync_personal_knowledge(db, project, user_id):
             {"report_id": report.id}))
     messages = (await db.execute(select(AgentMessage, AgentSession).join(AgentSession, AgentSession.id == AgentMessage.session_id).where(
         AgentSession.company_id == project.company_id, AgentSession.project_id == project.id,
-        AgentSession.user_id == user_id, AgentMessage.role == "user").order_by(AgentMessage.id))).all()
+        AgentSession.user_id == user_id, AgentMessage.role.in_(("user", "assistant"))).order_by(AgentMessage.id))).all()
     for message, session in messages:
-        candidates.append(("agent_message", message.id, (message.content or f"我的对话 #{message.id}").splitlines()[0][:300], message.content,
-            {"session_id": session.id, "message_id": message.id}))
-    created = skipped = 0
+        prefix = "【助手回答】" if message.role == "assistant" else ""
+        first_line = (message.content or f"我的对话 #{message.id}").splitlines()[0][:280]
+        candidates.append(("agent_message", message.id, f"{prefix}{first_line}"[:300], message.content,
+            {"session_id": session.id, "message_id": message.id, "role": message.role}))
+    created = skipped = updated = 0
+    existing_rows = {
+        (row.source_type, row.source_id): row
+        for row in (await db.execute(select(PersonalKnowledgeEntry).where(
+            *scoped(PersonalKnowledgeEntry, project.company_id, project.id, user_id),
+            PersonalKnowledgeEntry.source_type.is_not(None),
+            PersonalKnowledgeEntry.source_id.is_not(None),
+        ))).scalars().all()
+    }
     for source_type, source_id, title, body, ref in candidates:
         if (source_type, source_id) in existing:
-            skipped += 1
+            # 汇报等可修订来源若有新正文且未软删，则同步更新内容
+            row = existing_rows.get((source_type, source_id))
+            if (
+                source_type == "agent_report"
+                and row is not None
+                and not row.is_deleted
+                and (body or "") != (row.body_text or "")
+            ):
+                row.body_text = body or ""
+                updated += 1
+            else:
+                skipped += 1
             continue
         db.add(PersonalKnowledgeEntry(company_id=project.company_id, project_id=project.id,
             owner_user_id=user_id, title=title or f"资料 #{source_id}", body_text=body or "",
@@ -151,7 +172,7 @@ async def sync_personal_knowledge(db, project, user_id):
         existing.add((source_type, source_id))
         created += 1
     await db.flush()
-    return {"created": created, "skipped": skipped}
+    return {"created": created, "updated": updated, "skipped": skipped}
 
 
 async def search_personal_knowledge(db, company_id, project_id, user_id, query, limit=6):

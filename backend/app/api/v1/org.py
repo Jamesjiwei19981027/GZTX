@@ -526,11 +526,12 @@ async def patch_login_methods(
 ):
     """修改企业可用的登录方式"""
     from app.services.login_methods import validate_login_methods
-    validate_login_methods(body.model_dump(exclude_unset=True))
+    patch_data = body.model_dump(exclude_unset=True)
     lm = dict(company.login_methods_json or DEFAULT_LOGIN_METHODS)
-    for k, v in body.model_dump(exclude_unset=True).items():
+    for k, v in patch_data.items():
         if v is not None:
             lm[k] = v
+    validate_login_methods(patch_data, merged_methods=lm)
     company.login_methods_json = lm
     await db.flush()
     return ResponseData(data=lm)
