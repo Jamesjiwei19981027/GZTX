@@ -349,13 +349,15 @@ test('my duty screen: shows no false report row, zero evidence count, and overdu
   await expect(page.getByText('0 份材料')).toBeVisible();
 
   // 4. 断言逾期事项显示「逾期」
-  await expect(page.getByText(/逾期/)).toBeVisible();
+  await expect(page.getByText(/^逾期 \d+ 天$/)).toBeVisible();
 });
 
 test('my duty report row opens the record-progress page with the shown project instead of the select-project prompt', async ({ page }) => {
   await open(page, 'work', false, '2', true, undefined, true);
   await page.evaluate(() => (window as any).__MOBILE_NAV__.push({tab:'axis',screen:'axis-root',title:'人轴'}));
   await expect(page.getByRole('heading',{name:'我的职责',exact:true})).toBeVisible();
+  await expect(page.getByText('请先选择具体项目')).toBeVisible();
+  await page.getByRole('button', { name: '全盘研发概览', exact: true }).click();
   await page.getByText('暂无汇报').last().click();
   await expect(page.getByRole('heading',{name:'记录进展'})).toBeVisible();
   await expect(page.getByText('请选择具体项目')).toHaveCount(0);
@@ -363,12 +365,14 @@ test('my duty report row opens the record-progress page with the shown project i
 });
 
 
-test('axis delegation and audit screens use the fallback project instead of requesting NaN under all-projects', async ({ page }) => {
+test('axis delegation and audit screens wait for a project selection under all-projects', async ({ page }) => {
   const urls: string[] = [];
   page.on('request', request => urls.push(request.url()));
   await open(page, 'work', true, '2', true, undefined, true);
   await page.evaluate(() => (window as any).__MOBILE_NAV__.push({tab:'axis',screen:'axis-root',title:'人轴'}));
   await expect(page.getByRole('heading',{name:'我的职责',exact:true})).toBeVisible();
+  await expect(page.getByText('请先选择具体项目')).toBeVisible();
+  await page.getByRole('button', { name: '全盘研发概览', exact: true }).click();
   await page.getByRole('button',{name:'委托授权',exact:true}).click();
   await expect(page.getByText('请先选择项目')).toHaveCount(0);
   await expect.poll(() => urls.some(u => /\/projects\/1\/my-permissions/.test(u))).toBe(true);
@@ -456,6 +460,8 @@ test('all-projects: opening a responsibility item enters the material page of th
   await open(page, 'work', false, '2', true, nodes, true);
   await page.evaluate(() => (window as any).__MOBILE_NAV__.push({tab:'axis',screen:'axis-root',title:'人轴'}));
   await expect(page.getByRole('heading',{name:'我的职责',exact:true})).toBeVisible();
+  await expect(page.getByText('请先选择具体项目')).toBeVisible();
+  await page.getByRole('button', { name: '全盘研发概览', exact: true }).click();
   await page.getByText('移动端责任事项').first().click();
   await expect(page.getByText('请先选择项目')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__MOBILE_NAV__.activeRoute.screen)).toBe('record-progress');

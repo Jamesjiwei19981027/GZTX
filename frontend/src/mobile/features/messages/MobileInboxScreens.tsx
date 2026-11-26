@@ -8,6 +8,7 @@ import {
   replyCollabNotification,
   getExternalMailStatus,
   listExternalMail,
+  getExternalMail,
   syncExternalMail,
   updateExternalMailState,
   type ExternalMailStatus,
@@ -20,10 +21,12 @@ import { MobileInput, MobileTextarea } from '../../ui/MobileField';
 import { MobileListGroup, MobileListItem } from '../../ui/MobileList';
 import { MobileSheet } from '../../ui/MobileSheet';
 import { MobileEmptyState, MobileLoadingState } from '../../ui/MobileState';
+import { notificationTarget, type NotificationTarget } from '../../../utils/notificationText';
 import { appendPageById, hasMoreByTotal } from '../../../utils/messagePaging';
 
 export interface MobileInboxScreenProps {
   companyId: number | null;
+  onOpenTarget?: (target:NotificationTarget) => Promise<void>;
   onConvertToTaskDraft?: (draft: { title: string; description: string; sourceChannel: string }) => void;
   onBack?: () => void;
   lang?: Language;
@@ -35,6 +38,7 @@ export interface MobileInboxScreenProps {
 export const MobileInboxScreen: React.FC<MobileInboxScreenProps> = ({
   companyId,
   onConvertToTaskDraft,
+  onOpenTarget,
   onBack,
   lang = 'zh',
 }) => {
@@ -377,6 +381,13 @@ export const MobileInboxScreen: React.FC<MobileInboxScreenProps> = ({
               {selectedNotif.body_text}
             </div>
 
+            {onOpenTarget && notificationTarget(selectedNotif.template_key, selectedNotif.payload) && <button className="min-h-11 text-primary" onClick={async () => {
+              const target = notificationTarget(selectedNotif.template_key, selectedNotif.payload);
+              if (!target) return;
+              try {await onOpenTarget(target); setSelectedNotif(null);}
+              catch(err) {setReplyMessage(err instanceof Error ? err.message : '无法打开通知对象');}
+            }}>去处理</button>}
+            {replyMessage && <p role="status" className="text-xs">{replyMessage}</p>}
             {/* 转任务草稿按钮 (98) */}
             {onConvertToTaskDraft && (
               <button
@@ -417,9 +428,7 @@ export const MobileInboxScreen: React.FC<MobileInboxScreenProps> = ({
                   onChange={(e) => setReplyText(e.target.value)}
                   className="min-h-[80px]"
                 />
-                {replyMessage && (
-                  <div className="text-xs text-primary">{replyMessage}</div>
-                )}
+
                 <button
                   type="button"
                   disabled={replyBusy || !replyText.trim()}
@@ -445,6 +454,18 @@ export const MobileExternalMailView: React.FC<{
   onConvertToTaskDraft?: (draft: { title: string; description: string; sourceChannel: string }) => void;
 }> = ({ companyId, onConvertToTaskDraft }) => {
   const [mailStatus, setMailStatus] = useState<ExternalMailStatus | null>(null);
+  const [openedMail,setOpenedMail] = useState<ExternalMailItem | null>(null);
+  const [openingMail,setOpeningMail] = useState(false);
+  const openMail = async (mailId:number, convert = false) => {
+    if (openingMail) return;
+    setOpeningMail(true);
+    try {
+      const mail = await getExternalMail(mailId);
+      if (convert) onConvertToTaskDraft?.({title:mail.subject || '处理外部邮件',description:`发件人：${mail.from_address}\n\n${mail.body_text || ''}`,sourceChannel:'external_mail'});
+      else setOpenedMail(mail);
+    } catch(err) {setSyncNotice(err instanceof Error ? err.message : '邮件正文读取失败');}
+    finally {setOpeningMail(false);}
+  };
   const [mailItems, setMailItems] = useState<ExternalMailItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -553,6 +574,7 @@ export const MobileExternalMailView: React.FC<{
           {mailItems.map((mail) => (
             <MobileListItem
               key={mail.id}
+              onClick={() => void openMail(mail.id)}
               leading={<AppIcon name="mail" size={18} className="text-inherit" />}
               title={mail.subject || '（无主题）'}
               subtitle={
@@ -569,11 +591,7 @@ export const MobileExternalMailView: React.FC<{
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onConvertToTaskDraft({
-                        title: mail.subject || '处理外部邮件',
-                        description: `发件人: ${mail.from_address}\n\n${mail.body_text || ''}`,
-                        sourceChannel: 'external_mail',
-                      });
+                      void openMail(mail.id, true);
                     }}
                     className="min-h-[32px] px-2 rounded-lg bg-surface-container text-primary text-xs font-medium tabular-nums"
                   >
@@ -585,6 +603,10 @@ export const MobileExternalMailView: React.FC<{
           ))}
         </MobileListGroup>
       )}
+      <MobileSheet isOpen={!!openedMail} onClose={() => setOpenedMail(null)} title={openedMail?.subject || '邮件正文'} snapPoints={['full']}>
+        <p className="text-xs text-on-surface-variant">发件人 · {openedMail?.from_address}</p>
+        <p className="mt-3 whitespace-pre-wrap break-words">{openedMail?.body_text || '无正文'}</p>
+      </MobileSheet>
     </div>
   );
 };

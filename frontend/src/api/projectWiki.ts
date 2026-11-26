@@ -20,8 +20,17 @@ export const generateWikiDraft = (id: number, packageId: number) => apiRequest<{
 export const publishWikiDraft = (id: number, draftId: number) => apiRequest<{ published_ids: number[] }>(
   `/projects/${id}/llm-wiki/drafts/${draftId}/publish`, { method: 'POST' })
 
-export async function uploadEvidenceFile(file: File, companyId: number, projectId: number) {
+export function updateWikiDraft(projectId: number, draftId: number, title: string, bodyText: string) {
+  return apiRequest<WikiPage>('/projects/' + projectId + '/llm-wiki/drafts/' + draftId, {
+    method: 'PATCH', body: JSON.stringify({ title: title.trim(), body_text: bodyText }),
+  })
+}
+export function deleteWikiDraft(projectId: number, draftId: number) {
+  return apiRequest('/projects/' + projectId + '/llm-wiki/drafts/' + draftId, { method: 'DELETE' })
+}
+
+export async function uploadEvidenceFile(file: File, companyId: number, projectId: number, signal?: AbortSignal) {
   const body = new FormData()
   body.set('file', file); body.set('company_id', String(companyId)); body.set('project_id', String(projectId))
-  return apiRequest<{ file_id: number }>('/evidence/files', { method: 'POST', body })
+  return apiRequest<{ file_id: number }>('/evidence/files', { method: 'POST', body, signal })
 }

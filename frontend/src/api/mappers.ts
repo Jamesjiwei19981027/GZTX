@@ -20,7 +20,7 @@ import {
   type BackendTask,
   type BackendAssignee,
   type BackendTreeNode,
-  listNodeEvidence,
+  listAllNodeEvidence,
 } from './backend'
 
 const STATUS_TO_UI: Record<number, Status> = {
@@ -85,7 +85,7 @@ export function mapTask(t: BackendTask, projectId = 'all'): Task {
   const resolvedProject =
     t.project_id != null
       ? String(t.project_id)
-      : projectId === 'all'
+      : t.project_id === null || projectId === 'all'
         ? ''
         : projectId
 
@@ -115,7 +115,11 @@ export function mapTask(t: BackendTask, projectId = 'all'): Task {
     tag: t.tags?.[0]?.name,
     categoryId: t.category?.id,
     tagIds: t.tags?.map((item) => item.id),
-    attachments: [],
+    tagNames: t.tags?.map(item => item.name),
+    savedAttachments: t.attachments,
+    reminders: t.reminders,
+    createdAt: t.created_at,
+    readonlyProjection: t.linked_readonly === false ? false : Boolean(t.project_node_id || t.origin === 'project_link' && t.linked_readonly),
     completedAt: t.completed_at,
     projectId: resolvedProject,
     linkedNodeId: t.project_node_id != null ? String(t.project_node_id) : undefined,
@@ -516,12 +520,14 @@ export async function enrichMattersWithEvidence(
     can_review?: boolean
     reject_reason?: string | null
   }
+  const errors = new Map<number, string>()
   const pairs: [number, EvItem[]][] = await Promise.all(
     matterIds.map(async (id) => {
       try {
-        const res = await listNodeEvidence(id)
-        return [id, res.items || []] as [number, EvItem[]]
-      } catch {
+        const rows = await listAllNodeEvidence(id)
+        return [id, rows] as [number, EvItem[]]
+      } catch (cause) {
+        errors.set(id, cause instanceof Error ? cause.message : '读取材料失败')
         return [id, [] as EvItem[]] as [number, EvItem[]]
       }
     }),
@@ -533,6 +539,7 @@ export async function enrichMattersWithEvidence(
     workItems: n.workItems.map((wi) => {
       const mid = asBackendId(wi.id)
       const items = mid != null ? byId.get(mid) || [] : []
+      if (mid != null && errors.has(mid)) return { ...wi, evidenceLoadError: errors.get(mid) }
       if (!items.length) return wi
       const kinds: AxisEvidence['type'][] = [
         'commit',

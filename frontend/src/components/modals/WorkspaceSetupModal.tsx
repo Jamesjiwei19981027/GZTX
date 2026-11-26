@@ -1,3 +1,4 @@
+import { ProjectCreationAccess, useProjectCreationAccess } from '../ProjectCreationAccess';
 import React, { useMemo, useState } from 'react';
 import { Language } from '../../types';
 import { slugFromName } from '../../utils/invite';
@@ -5,6 +6,7 @@ import { slugFromName } from '../../utils/invite';
 export type WorkspaceSetupMode = 'company' | 'project';
 
 interface WorkspaceSetupModalProps {
+  companyId?: number | null;
   isOpen: boolean;
   mode: WorkspaceSetupMode;
   lang: Language;
@@ -15,7 +17,7 @@ interface WorkspaceSetupModalProps {
 }
 
 export const WorkspaceSetupModal: React.FC<WorkspaceSetupModalProps> = ({
-  isOpen,
+  isOpen, companyId,
   mode,
   lang,
   submitting = false,
@@ -27,6 +29,9 @@ export const WorkspaceSetupModal: React.FC<WorkspaceSetupModalProps> = ({
   const [name, setName] = useState('');
   const slug = useMemo(() => slugFromName(name), [name]);
 
+  const guard = useProjectCreationAccess(isOpen && mode === 'project' ? companyId : null);
+  const blocked = mode === 'project' && !guard.access?.ready;
+
   if (!isOpen) return null;
 
   const title =
@@ -37,15 +42,6 @@ export const WorkspaceSetupModal: React.FC<WorkspaceSetupModalProps> = ({
       : zh
         ? '创建项目'
         : 'Create project';
-  const hint =
-    mode === 'company'
-      ? zh
-        ? '创建后你将成为该公司管理员。新建项目还需要有效 License。'
-        : 'You will become the company admin. Creating projects still requires a valid license.'
-      : zh
-        ? '项目创建受 License / 配额约束；若未开通会直接提示原因。'
-        : 'Project creation is license-gated; failures are shown as-is.';
-
   return (
     <div
       className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4"
@@ -58,12 +54,12 @@ export const WorkspaceSetupModal: React.FC<WorkspaceSetupModalProps> = ({
         onSubmit={(e) => {
           e.preventDefault();
           const trimmed = name.trim();
-          if (!trimmed || submitting) return;
+          if (!trimmed || submitting || blocked) return;
           void onSubmit(mode === 'company' ? { name: trimmed, slug } : { name: trimmed });
         }}
       >
         <h3 className="text-lg font-medium text-on-surface tabular-nums">{title}</h3>
-        <p className="text-sm text-on-surface-variant">{hint}</p>
+        {mode === 'project' && companyId && <ProjectCreationAccess companyId={companyId} {...guard} />}
         <label className="block space-y-1">
           <span className="text-xs font-medium text-on-surface-variant tabular-nums">
             {mode === 'company' ? (zh ? '公司名称' : 'Company name') : zh ? '项目名称' : 'Project name'}
@@ -78,7 +74,7 @@ export const WorkspaceSetupModal: React.FC<WorkspaceSetupModalProps> = ({
         </label>
         {mode === 'company' && (
           <p className="text-xs text-on-surface-variant">
-            slug: <code>{slug}</code>
+            工作区标识 <code>{slug}</code>
           </p>
         )}
         {error && <p className="text-sm text-error">{error}</p>}
@@ -88,7 +84,7 @@ export const WorkspaceSetupModal: React.FC<WorkspaceSetupModalProps> = ({
           </button>
           <button
             type="submit"
-            disabled={!name.trim() || submitting}
+            disabled={!name.trim() || submitting || blocked}
             className="px-4 py-2 rounded-lg bg-primary text-on-primary text-sm font-medium disabled:opacity-50 cursor-pointer tabular-nums"
           >
             {submitting ? (zh ? '创建中…' : 'Creating…') : zh ? '创建' : 'Create'}

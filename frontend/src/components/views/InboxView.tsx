@@ -49,6 +49,23 @@ type InboxRow = {
   target?: NotificationTarget;
 };
 
+type CollabNotice = Awaited<ReturnType<typeof listCollabNotifications>>['items'][number];
+
+function inboxRow(n: CollabNotice): InboxRow {
+  const source = notificationTitle(n.template_key);
+  const sender = String(n.sender?.name || n.payload?.actor || '系统');
+  return {
+    id: String(n.id), source, sender, senderName: sender, icon: 'inbox',
+    target: notificationTarget(n.template_key, n.payload) ?? undefined,
+    subject: (n.body_text || source).slice(0, 80), snippet: n.body_text || source,
+    timestamp: n.created_at ? n.created_at.slice(5, 16).replace('T', ' ') : '—',
+    tag: n.read ? '已读' : '未读', read: n.read,
+    needsReply: !n.reply_text && Boolean(n.requires_reply ?? n.payload?.requires_reply ?? n.payload?.needs_reply),
+    recipients: n.recipient_user_ids || [], attachments: n.attachments || [],
+    replyText: n.reply_text, archived: Boolean(n.archived),
+  };
+}
+
 const PROVIDER_META: Record<string, { name: string; icon: string; category: IntegrationItem['category']; description: string }> = {
   wecom: {
     name: '企业微信',
@@ -125,28 +142,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
         if (cancelled) return;
         setInboxTotal(notif.total ?? (notif.items || []).length);
         setInboxPage(1);
-        setInboxItems(
-          (notif.items || []).map((n) => ({
-            id: String(n.id),
-            source: notificationTitle(n.template_key),
-            target: notificationTarget(n.template_key, n.payload) ?? undefined,
-            icon: 'inbox',
-             sender: String(n.sender?.name || (n.payload as { actor?: string })?.actor || '系统'),
-             senderName: String(n.sender?.name || (n.payload as { actor?: string })?.actor || '系统'),
-            subject: (n.body_text || notificationTitle(n.template_key)).slice(0, 80),
-            snippet: n.body_text || JSON.stringify(n.payload || {}),
-            timestamp: n.created_at
-              ? n.created_at.slice(5, 16).replace('T', ' ')
-              : '—',
-            tag: n.read ? '已读' : '未读',
-            read: n.read,
-             needsReply: Boolean((n.payload as { needs_reply?: boolean })?.needs_reply) || String(n.template_key).includes('reply'),
-             recipients: n.recipient_user_ids || [],
-             attachments: n.attachments || [],
-             replyText: n.reply_text,
-             archived: Boolean(n.archived),
-           })),
-        );
+        setInboxItems((notif.items || []).map(inboxRow));
         setIntegrations(
           (integ.items || []).map((it) => {
             const meta = PROVIDER_META[it.provider] || {
@@ -237,19 +233,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
     const notif = await listCollabNotifications(1, state);
     setInboxTotal(notif.total ?? (notif.items || []).length);
     setInboxPage(1);
-    setInboxItems((notif.items || []).map((n) => ({
-      id: String(n.id), source: notificationTitle(n.template_key),
-            target: notificationTarget(n.template_key, n.payload) ?? undefined, icon: 'inbox',
-      sender: String(n.sender?.name || (n.payload as { actor?: string })?.actor || '系统'),
-      senderName: String(n.sender?.name || (n.payload as { actor?: string })?.actor || '系统'),
-      subject: (n.body_text || notificationTitle(n.template_key)).slice(0, 80),
-      snippet: n.body_text || JSON.stringify(n.payload || {}),
-      timestamp: n.created_at ? n.created_at.slice(5, 16).replace('T', ' ') : '—',
-      tag: n.read ? '已读' : '未读', read: n.read,
-      needsReply: Boolean((n.payload as { needs_reply?: boolean })?.needs_reply) || String(n.template_key).includes('reply'),
-      recipients: n.recipient_user_ids || [], attachments: n.attachments || [], replyText: n.reply_text,
-      archived: Boolean(n.archived),
-    })));
+    setInboxItems((notif.items || []).map(inboxRow));
   };
 
   // 按后端 total 分页：已加载数 < total 就还有下一页
@@ -259,18 +243,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
     try {
       const next = inboxPage + 1;
       const notif = await listCollabNotifications(next, state);
-      const rows: InboxRow[] = (notif.items || []).map((n) => ({
-        id: String(n.id), source: n.template_key || 'collab', icon: 'inbox',
-        sender: String(n.sender?.name || (n.payload as { actor?: string })?.actor || '系统'),
-        senderName: String(n.sender?.name || (n.payload as { actor?: string })?.actor || '系统'),
-        subject: (n.body_text || n.template_key || '通知').slice(0, 80),
-        snippet: n.body_text || JSON.stringify(n.payload || {}),
-        timestamp: n.created_at ? n.created_at.slice(5, 16).replace('T', ' ') : '—',
-        tag: n.read ? '已读' : '未读', read: n.read,
-        needsReply: Boolean((n.payload as { needs_reply?: boolean })?.needs_reply) || String(n.template_key).includes('reply'),
-        recipients: n.recipient_user_ids || [], attachments: n.attachments || [], replyText: n.reply_text,
-        archived: Boolean(n.archived),
-      }));
+      const rows = (notif.items || []).map(inboxRow);
       setInboxItems((prev) => {
         const merged = appendPageById(prev.map((r) => ({ ...r, id: Number(r.id) })), rows.map((r) => ({ ...r, id: Number(r.id) })));
         return merged.map((r) => ({ ...r, id: String(r.id) }));
@@ -333,7 +306,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
         setError(e instanceof Error ? e.message : '标记已读失败');
       }
     }
-    if (item.target && onOpenTarget) onOpenTarget(item.target);
+
   };
 
   const handleReply = async () => {
@@ -467,6 +440,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
               <>
                 <div className="flex items-center justify-between gap-3">
                  <h3 className="font-medium text-on-surface tabular-nums">{selectedItem.subject}</h3>
+                 {selectedItem.target && onOpenTarget && <button className="text-primary min-h-10" onClick={() => onOpenTarget(selectedItem.target!)}>去处理</button>}
                   <span className="text-xs text-on-surface-variant">{selectedItem.timestamp}</span>
                 </div>
                 <div className="text-xs text-on-surface-variant mt-2">发送者: <span className="font-medium text-on-surface tabular-nums">{selectedItem.senderName}</span> · 收件对象: {selectedItem.recipients.length ? selectedItem.recipients.join(', ') : '—'}</div>

@@ -27,7 +27,7 @@ export function isViewMode(value: string | null | undefined): value is ViewMode 
   return !!value && (VIEW_MODES as string[]).includes(value)
 }
 
-export type DeepLinkState = { view?: ViewMode; taskId?: string }
+export type DeepLinkState = { view?: ViewMode; taskId?: string; projectId?: string; companyId?: string }
 
 /** 读当前地址栏里的深链参数 */
 export function readDeepLink(search?: string): DeepLinkState {
@@ -38,6 +38,8 @@ export function readDeepLink(search?: string): DeepLinkState {
   const taskId = params.get('taskId')?.trim()
   return {
     ...(isViewMode(view) ? { view } : {}),
+    ...(/^\d+$/.test(params.get('projectId') ?? '') ? { projectId: params.get('projectId')! } : {}),
+    ...(/^\d+$/.test(params.get('companyId') ?? '') ? { companyId: params.get('companyId')! } : {}),
     ...(taskId ? { taskId } : {}),
   }
 }
@@ -56,6 +58,10 @@ export function writeDeepLink(state: DeepLinkState, push = false): void {
   if (state.view && state.view !== 'dashboard') params.set('view', state.view)
   else params.delete('view')
 
+  for (const key of ['projectId', 'companyId'] as const) {
+    if (state[key] && state[key] !== 'all') params.set(key, state[key]!);
+    else if (state[key] !== undefined) params.delete(key);
+  }
   if (state.taskId) params.set('taskId', state.taskId)
   else params.delete('taskId')
 
@@ -71,6 +77,10 @@ export function deepLinkUrl(state: DeepLinkState): string {
   const origin = typeof window === 'undefined' ? '' : window.location.origin
   const params = new URLSearchParams()
   if (state.view && state.view !== 'dashboard') params.set('view', state.view)
+  for (const key of ['projectId', 'companyId'] as const) {
+    if (state[key] && state[key] !== 'all') params.set(key, state[key]!);
+    else if (state[key] !== undefined) params.delete(key);
+  }
   if (state.taskId) params.set('taskId', state.taskId)
   return `${origin}/${params.toString() ? `?${params}` : ''}`
 }

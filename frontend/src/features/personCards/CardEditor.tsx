@@ -24,6 +24,7 @@ export function CardEditorForm(p: CardEditorProps) {
   const config = p.mode === 'template' ? mergeCard(draft) : p.mode === 'style' ? mergeCard(p.template, draft) : mergeCard(p.template, p.style, draft)
   const inherited = p.mode === 'template' ? mergeCard() : p.mode === 'style' ? mergeCard(p.template) : mergeCard(p.template, p.style)
   const fields = draft.fields ?? inherited.fields
+  const [beforeReset, setBeforeReset] = useState<{ draft: CardSettings; order: CardField[] } | null>(null)
   const [order, setOrder] = useState<CardField[]>(() => [...fields, ...CARD_FIELDS.filter(f => !fields.includes(f))])
   const update = (patch: Partial<CardSettings>) => { setDraft(cur => ({ ...cur, ...patch })); setError(''); p.onDirty?.() }
   const clear = (key: keyof CardSettings) => { setDraft(cur => { const next = { ...cur }; delete next[key]; return next }); p.onDirty?.() }
@@ -61,7 +62,13 @@ export function CardEditorForm(p: CardEditorProps) {
       </>}
     </fieldset><aside className="person-card-preview"><h3>{p.node ? '实时预览' : '示例预览'}</h3><div className="person-card-preview-surface" style={{ '--card-accent': CARD_PALETTE[config.color].color } as React.CSSProperties}><i className="card-color-dot" aria-hidden="true" /><CardFields node={p.node ?? PREVIEW_NODE} config={config} /></div>{p.mode === 'style' && <p className="card-help">预览使用此卡片设置。个人显示偏好仍会优先覆盖</p>}</aside></div>
     {error && <p role="alert" className="card-editor-error">{error}</p>}
-    <footer><button type="button" disabled={busy} onClick={() => void save({})}>{p.mode === 'style' ? '恢复为项目默认' : '恢复默认'}</button><button type="button" disabled={busy} onClick={p.onClose}>取消</button><button className="card-save" type="submit" disabled={busy}>{busy ? '保存中…' : '保存'}</button></footer>
+    {beforeReset && <p role="status">已预览默认设置。<button type="button" disabled={busy} onClick={() => {
+      setDraft(beforeReset.draft); setOrder(beforeReset.order); setBeforeReset(null); p.onDirty?.()
+    }}>撤销恢复</button></p>}
+    <footer><button type="button" disabled={busy || !!beforeReset} onClick={() => {
+      setBeforeReset({ draft, order }); setDraft({}); setError('');
+      setOrder([...inherited.fields, ...CARD_FIELDS.filter(f => !inherited.fields.includes(f))]); p.onDirty?.()
+    }}>{p.mode === 'style' ? '恢复为项目默认' : '恢复默认'}</button><button type="button" disabled={busy} onClick={p.onClose}>取消</button><button className="card-save" type="submit" disabled={busy}>{busy ? '保存中…' : '保存'}</button></footer>
   </form>
 }
 

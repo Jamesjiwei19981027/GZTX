@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { listReportSummaries, type ReportSummary } from '../../../api/manage';
 import { Project, UserProfile } from '../../../types';
 import { AppIcon } from '../../ui/AppIcon';
 import { MobileTopBar } from '../../ui/MobileTopBar';
@@ -16,13 +17,15 @@ export interface LeadershipReportScreenProps {
   projects: Project[];
 }
 
-export const LeadershipReportScreen: React.FC<LeadershipReportScreenProps> = ({
+export const LeadershipReportScreen: React.FC<LeadershipReportScreenProps> = props => <LeadershipContent key={String(props.companyId) + ':' + props.user.id} {...props}/>;
+
+const LeadershipContent: React.FC<LeadershipReportScreenProps> = ({
   user,
   companyId,
   projects,
 }) => {
   const { goBack } = useMobileNavigation();
-  const numCompanyId = companyId != null ? Number(companyId) : 1;
+  const numCompanyId = Number(companyId) || null;
 
   // 状态
   const [loading, setLoading] = useState(false);
@@ -48,11 +51,11 @@ export const LeadershipReportScreen: React.FC<LeadershipReportScreenProps> = ({
       })
       .catch((err) => {
         if (cancelled) return;
-        const status = (err as any)?.code || (err as any)?.status;
-        if (status === 403 || String(err).includes('403')) {
+        const status = (err as {status?: number})?.status ?? (err as {code?: number})?.code;
+        if (status === 403 || String(status).startsWith('403')) {
           setIsLeader(false);
         } else {
-          setIsLeader(true);
+          setIsLeader(null);
           setError(err instanceof Error ? err.message : '加载总领导总览失败');
         }
       })
@@ -81,24 +84,32 @@ export const LeadershipReportScreen: React.FC<LeadershipReportScreenProps> = ({
     }
   };
 
-  // 权限防御
-  if (isLeader === false) {
-    return (
-      <div className="flex flex-col h-full bg-surface dark:bg-surface-container-lowest select-none">
-        <MobileTopBar title="总领导项目总览" showBack onBack={goBack} />
-        <div className="flex-1 p-6 flex flex-col items-center justify-center">
-          <MobileEmptyState
-            iconName="lock"
-            title="需要总领导权限"
-            description="跨项目总览仅对组织总领导开放。系统保证总领导仅接收允许的项目摘要封装，不合并各项目原始上下文。"
-          />
-        </div>
-      </div>
-    );
-  }
-
-  const projectCount = projects.filter((p) => p.id !== 'all').length || 1;
-
+  const [rows, setRows] = useState<{ id: number; name: string; summary: ReportSummary | null; failed?: boolean }[]>([]);
+  const [loadingRows, setLoadingRows] = useState(false);
+  const payload = report?.payload_json;
+  useEffect(() => {
+    let active = true;
+    setRows([]);
+    const ids = Array.isArray(payload?.project_ids) ? [...new Set<number>(payload.project_ids.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))] : [];
+    setLoadingRows(ids.length > 0);
+    void Promise.all(ids.map(async (id, index) => {
+      const name = projects.find(project => Number(project.id) === id)?.name ?? ('项目 #' + id);
+      try {
+        const summaries = await listReportSummaries(id);
+        const envelopeId = Array.isArray(payload?.project_envelope_ids) ? Number(payload.project_envelope_ids[index]) : null;
+        const summary = envelopeId ? summaries.items.find(item => item.id === envelopeId && item.status === 'published') : summaries.latest_published;
+        return { id, name, summary: summary || null };
+      } catch { return { id, name, summary: null, failed: true }; }
+    })).then(items => { if (active) { setRows(items); setLoadingRows(false); } });
+    return () => { active = false; };
+  }, [payload, projects]);
+  if (!numCompanyId || isLeader === false) return <div><MobileTopBar title="总领导项目总览" showBack onBack={goBack}/>
+    <MobileEmptyState iconName="lock" title={!numCompanyId ? '请先选择公司' : '需要总领导权限'}/></div>;
+  const count = (values: unknown) => Array.isArray(values) ? values.length : typeof values === 'number' ? values : null;
+  const risks = (row: typeof rows[number]) => count(row.summary?.risk_count ?? row.summary?.risks ?? row.summary?.conflicts);
+  const decisions = (row: typeof rows[number]) => count(row.summary?.decision_count ?? row.summary?.decisions);
+  const filtered = rows.filter(row => filterChip === 'all' || (filterChip === 'risk' ? risks(row) : decisions(row)) > 0);
+  const projectCount = count(payload?.project_count) ?? count(payload?.project_ids);
   return (
     <div className="flex flex-col h-full bg-surface dark:bg-surface-container-lowest select-none">
       <MobileTopBar
@@ -134,18 +145,18 @@ export const LeadershipReportScreen: React.FC<LeadershipReportScreenProps> = ({
         <div className="grid grid-cols-3 gap-2 bg-[#edf4ff] dark:bg-surface-container-lowest/60 p-4 rounded-xl border border-primary dark:border-primary text-center">
           <div>
             <b className="text-xl font-medium text-primary dark:text-primary block tabular-nums">
-              {projectCount}
+              {projectCount ?? '—'}
             </b>
             <span className="text-xs text-on-surface-variant">项目</span>
           </div>
           <div className="border-x border-primary dark:border-outline-variant">
             <b className="text-xl font-medium text-[#a86412] block tabular-nums">
-              {projectCount > 1 ? 2 : 1}
+              {count(payload?.risk_project_count) ?? (rows.length && rows.every(row => risks(row) !== null) ? rows.filter(row => risks(row) > 0).length : '—')}
             </b>
             <span className="text-xs text-on-surface-variant">需关注</span>
           </div>
           <div>
-            <b className="text-xl font-medium text-on-surface-variant block tabular-nums">1</b>
+            <b className="text-xl font-medium text-on-surface-variant block tabular-nums">{count(payload?.decision_count) ?? (rows.length && rows.every(row => decisions(row) !== null) ? rows.reduce((n,row) => n + decisions(row), 0) : '—')}</b>
             <span className="text-xs text-on-surface-variant">待决策</span>
           </div>
         </div>
@@ -165,60 +176,16 @@ export const LeadershipReportScreen: React.FC<LeadershipReportScreenProps> = ({
         {/* 项目卡片列表（项目摘要封装） */}
         <section className="space-y-3">
           <h3 className="text-xs font-medium text-on-surface-variant   px-1 tabular-nums">
-            项目封装列表
+            已发布的项目摘要
           </h3>
 
-          {projects
-            .filter((p) => p.id !== 'all')
-            .map((p, idx) => {
-              const isFirst = idx === 0;
-              return (
-                <div
-                  key={p.id}
-                  className="   border-b border-outline-variant/80 dark:border-outline-variant p-4  space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-medium text-on-surface dark:text-outline truncate tabular-nums">
-                      {p.name}
-                    </h3>
-                    <span
-                      className={`px-2 py-1 rounded text-xs font-medium ${
-                        isFirst
-                          ? 'bg-surface-container text-[#a86412] dark:bg-surface-container dark:text-[#d9a35b]'
-                          : 'bg-surface-container text-[#2f7d4f] dark:bg-surface-container dark:text-[#6bbf8a]'
-                      }`}
-                    >
-                      {isFirst ? '需关注' : '正常'}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-on-surface-variant dark:text-outline leading-relaxed">
-                    {isFirst
-                      ? '核心链路联调完成，移动端页面正在审核。已完成 17 / 25 项。'
-                      : '成员角色切换与项目基础数据验证进行中。'}
-                  </p>
-
-                  {/* 进度条 */}
-                  <div className="w-full bg-surface-container dark:bg-surface-container-lowest h-1.5 rounded-full overflow-hidden">
-                    <div
-                      className="bg-primary h-full rounded-md transition-ink-colors"
-                      style={{ width: isFirst ? '68%' : '45%' }}
-                    />
-                  </div>
-
-                  <p className="text-xs text-outline">
-                    项目封装摘要 · 更新于 {new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
-                  </p>
-
-                  {isFirst && (
-                    <div className="pt-2 border-t border-outline-variant dark:border-outline-variant flex items-center justify-between text-xs text-[#a86412]">
-                      <span>待决策：管理者入口方案确认</span>
-                      <AppIcon name="chevron-right" size={18} />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+          {loadingRows && <p role="status">正在读取已发布项目摘要…</p>}
+          {!loadingRows && !filtered.length && <p className="text-sm text-outline">{filterChip === 'all' ? '暂无可展示的项目摘要。' : '当前摘要没有记录此类项目。'}</p>}
+          {filtered.map(row => <article key={row.id} className="border-b border-outline-variant p-4 space-y-2">
+            <h3 className="font-medium">{row.name}</h3>
+            <p className="whitespace-pre-wrap text-sm">{row.summary?.summary_text || (row.failed ? '该项目摘要读取失败。' : '本次汇总没有可查看的已发布原件。')}</p>
+            {row.summary && <small>依据 {row.summary.report_count} 份汇报 · {row.summary.source_count} 条来源</small>}
+          </article>)}
         </section>
 
         {/* 权限与隔离规范提示 */}
@@ -232,7 +199,7 @@ export const LeadershipReportScreen: React.FC<LeadershipReportScreenProps> = ({
         {/* 汇总全部项目按钮 */}
         <button
           type="button"
-          disabled={aggregating}
+          disabled={aggregating || loading || isLeader !== true}
           onClick={() => void handleAggregate()}
           className="w-full min-h-[48px] rounded-lg bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary/90 active:bg-primary/90 disabled:opacity-50 shadow-sm dark:shadow-none cursor-pointer transition-ink-colors tabular-nums"
         >

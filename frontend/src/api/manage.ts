@@ -132,6 +132,10 @@ export type ReportSummary = {
   summary_text: string
   report_count: number
   source_count: number
+  risk_count?: number
+  risks?: unknown[]
+  decision_count?: number
+  decisions?: unknown[]
   conflicts?: unknown[]
   created_at?: string | null
   published_at?: string | null

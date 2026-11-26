@@ -64,7 +64,7 @@ for(const kind of ['mobile-home','desktop-home'] as const){
 for (const role of ['member', 'pm', 'delegated-inviter'] as const) {
 test(`${role} project overview respects invite permission and opens all paginated tasks and expanded status board`,async({page})=>{
   await openOverview(page,'project',role);
-  const invite=page.getByRole('button',{name:/邀请新成员加入/});
+  const invite=page.getByRole('button',{name:"邀请成员", exact:true});
   const list=page.getByRole('region',{name:'项目任务待办'});
   await expect(list.getByRole('heading',{name:'项目任务待办 · 3'})).toBeVisible();
   const board=page.getByRole('region',{name:'项目任务看板'});

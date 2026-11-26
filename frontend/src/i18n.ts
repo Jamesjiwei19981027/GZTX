@@ -71,7 +71,7 @@ export const i18n = {
     fullName: '全名',
     emailAddr: '邮箱地址',
     updateProfile: '更新资料',
-    notifPrefs: '通知偏好',
+    notifPrefs: '个人通知偏好',
     emailNotif: '邮件通知',
     emailNotifSub: '每日摘要和任务提醒',
     pushNotif: '推送通知',

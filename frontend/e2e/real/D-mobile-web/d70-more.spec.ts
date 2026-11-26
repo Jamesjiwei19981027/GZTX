@@ -26,7 +26,7 @@ test('D70-1 成员：项目详情隐藏管理入口，邀请接口明确拒绝',
   expect(direct.status).toBe(403)
   await pickProject(page, st.projectName)
   await page.getByRole('button', { name: '查看项目详情' }).first().click()
-  await expect(page.getByText('邀请新成员加入')).toHaveCount(0)
+  await expect(page.getByRole('button', {name:'邀请成员', exact:true})).toHaveCount(0)
   await expect(page.getByRole('button', { name: '项目设置' })).toHaveCount(0)
   await expect(page.getByText(st.projectName).first()).toBeVisible()
 

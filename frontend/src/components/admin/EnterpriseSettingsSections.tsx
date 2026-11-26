@@ -34,7 +34,6 @@ export interface EnterpriseSectionProps {
 
 // ==========================================
 // 1. 通知渠道配置 (Notification Channels)
-// 原推送证书状态并入这里，iOS 相关只读显示“下一期支持”
 // ==========================================
 export const AdminNotifyChannelsSection: React.FC<EnterpriseSectionProps> = ({ isAdmin, companyId, lang = 'zh' }) => {
   // 有公司时读写公司级发信配置（注册验证码、提醒都用它）；无公司才退回个人配置
@@ -46,6 +45,8 @@ export const AdminNotifyChannelsSection: React.FC<EnterpriseSectionProps> = ({ i
   const [smtpPassword, setSmtpPassword] = useState('');
   const [hasPassword, setHasPassword] = useState(false);
 
+  const [nativePush, setNativePush] = useState<boolean | null>(null);
+  const [vapidError, setVapidError] = useState(false);
   const [vapidKey, setVapidKey] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -63,10 +64,14 @@ export const AdminNotifyChannelsSection: React.FC<EnterpriseSectionProps> = ({ i
         setSmtpFrom(cfg.smtp_from || '');
         setHasPassword(Boolean(cfg.has_password));
       }),
+      apiRequest<{ enabled?: boolean }>('/push/status')
+        .then(status => setNativePush(typeof status.enabled === 'boolean' ? status.enabled : null))
+        .catch(() => setNativePush(null)),
       getVapidPublicKey().then((res) => {
+        setVapidError(false);
         setVapidKey(res.publicKey || null);
       }).catch(() => {
-        setVapidKey(null);
+        setVapidKey(null); setVapidError(true);
       }),
     ])
       .catch((err) => {
@@ -76,7 +81,7 @@ export const AdminNotifyChannelsSection: React.FC<EnterpriseSectionProps> = ({ i
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyId]);
 
-  const handleSaveSmtp = async () => {
+  const handleSaveSmtp = async (test = false) => {
     if (!isAdmin) return;
     setSaving(true);
     setMsg(null);
@@ -96,40 +101,20 @@ export const AdminNotifyChannelsSection: React.FC<EnterpriseSectionProps> = ({ i
       if (smtpPassword.trim()) {
         payload.smtp_password = smtpPassword.trim();
       }
-      if (companyId) {
-        await putCompanySmtpConfig(companyId, payload);
-      } else {
-        await putSmtpConfig(payload);
-      }
-      setHasPassword(true);
+      const cfg = companyId ? await putCompanySmtpConfig(companyId, payload) : await putSmtpConfig(payload);
+      setHasPassword(Boolean(cfg.has_password));
       setSmtpPassword('');
-      setMsg({ type: 'ok', text: '企业 SMTP 邮件渠道配置已成功保存' });
+      if (!test) setMsg({ type: 'ok', text: '企业邮件配置已保存' });
+      else {
+        setTesting(true);
+        if (companyId) await testCompanySmtpConfig(companyId);
+        else { const result = await sendNotifyTest('email'); if (!result.ok) throw new Error(result.error || '测试邮件发送失败'); }
+        setMsg({ type: 'ok', text: '已保存当前配置并发送测试邮件，请检查收件箱' });
+      }
     } catch (err) {
       setMsg({ type: 'err', text: err instanceof Error ? err.message : '保存失败' });
     } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleTestSmtp = async () => {
-    setTesting(true);
-    setMsg(null);
-    try {
-      if (companyId) {
-        await testCompanySmtpConfig(companyId);
-        setMsg({ type: 'ok', text: '测试邮件已成功发出，请检查管理员邮箱（含垃圾邮件箱）' });
-        return;
-      }
-      const res = await sendNotifyTest('email');
-      if (res.ok) {
-        setMsg({ type: 'ok', text: '测试邮件已成功发出，请检查接收邮箱' });
-      } else {
-        setMsg({ type: 'err', text: res.error || '测试邮件发送失败，请核对 SMTP 鉴权与端口' });
-      }
-    } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : '测试异常' });
-    } finally {
-      setTesting(false);
+      setSaving(false); setTesting(false);
     }
   };
 
@@ -141,11 +126,11 @@ export const AdminNotifyChannelsSection: React.FC<EnterpriseSectionProps> = ({ i
     <div className="space-y-6 animate-in fade-in duration-200">
       <div className="pb-4 border-b border-surface-variant">
         <h2 className="text-xl font-medium text-on-surface dark:text-on-surface tabular-nums">
-          {lang === 'zh' ? '通知渠道配置' : 'Notification Channels'}
+          {lang === 'zh' ? '企业通知渠道' : 'Company notification channels'}
         </h2>
         <p className="text-xs text-on-surface-variant mt-1">
           {lang === 'zh'
-            ? '配置企业统一外发邮件 SMTP 服务器、设备端推送证书状态与微信提醒通道。'
+            ? '配置企业发信服务，查看安卓与网页推送状态。'
             : 'Configure corporate SMTP email server, push notification credentials, and WeChat alert channel.'}
         </p>
       </div>
@@ -277,79 +262,36 @@ export const AdminNotifyChannelsSection: React.FC<EnterpriseSectionProps> = ({ i
             <button
               type="button"
               disabled={saving}
-              onClick={handleSaveSmtp}
+              onClick={() => void handleSaveSmtp()}
               className="px-4 py-2 bg-primary text-on-primary rounded-lg text-xs font-medium hover:opacity-90 disabled:opacity-50 transition-opacity tabular-nums"
             >
               {saving ? '保存中…' : '保存 SMTP 配置'}
             </button>
             <button
               type="button"
-              disabled={testing}
-              onClick={handleTestSmtp}
+              disabled={saving || testing}
+              onClick={() => void handleSaveSmtp(true)}
               className="px-4 py-2 bg-surface-container-high text-on-surface rounded-lg text-xs font-medium hover:bg-surface-container-highest transition-ink-colors tabular-nums"
             >
-              {testing ? '发送中…' : '发送测试邮件'}
+              {testing ? '发送中…' : '保存并测试当前邮件配置'}
             </button>
           </div>
         )}
       </div>
 
-      {/* 区块 2: 推送通道与证书状态 (原推送证书状态并入这里，iOS 只读显示“下一期支持”) */}
+      {/* 推送服务状态 */}
       <div className="bg-surface-container-lowest dark:bg-surface-container rounded-xl p-5 border border-outline-variant/60 space-y-4">
         <div className="flex items-center gap-2">
           <span className="material-symbols-outlined text-inherit text-[18px]">phonelink_ring</span>
           <h3 className="text-base font-medium text-on-surface dark:text-on-surface tabular-nums">
-            {lang === 'zh' ? '推送渠道与证书状态' : 'Push Notification Channels & Certificates'}
+            {lang === 'zh' ? '推送服务状态' : 'Push service status'}
           </h3>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* iOS APNs 推送证书 - 严格只读显示“下一期支持” */}
-          <div className="p-4    border-t border-outline-variant/60 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-medium text-on-surface dark:text-on-surface flex items-center gap-2 tabular-nums">
-                  <span className="material-symbols-outlined text-[18px] text-inherit">phone_iphone</span>
-                  iOS APNs
-                </span>
-                <span className="text-xs font-medium px-2 py-1 rounded-md bg-surface-container text-on-surface dark:bg-surface-container-lowest dark:text-outline tabular-nums">
-                  下一期支持
-                </span>
-              </div>
-              <p className="text-xs text-on-surface-variant leading-relaxed">
-                {lang === 'zh'
-                  ? 'Apple Push Notification service 生产证书企业级自主配置将于下一期开放支持。'
-                  : 'Apple APNs enterprise certificate management will be supported in the next release.'}
-              </p>
-            </div>
-            <div className="mt-3 pt-2 border-t border-outline-variant/40 text-xs text-outline">
-              平台: Apple iOS / iPadOS
-            </div>
+          <div className="p-4 border-t border-outline-variant/60">
+            <h4>安卓设备推送</h4><p>{nativePush === null ? '状态未获取' : nativePush ? '服务已启用' : '服务未启用'}</p>
           </div>
-
-          {/* Android FCM 推送通道 */}
-          <div className="p-4    border-t border-outline-variant/60 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-medium text-on-surface dark:text-on-surface flex items-center gap-2 tabular-nums">
-                  <span className="material-symbols-outlined text-[18px] text-inherit">android</span>
-                  Android FCM
-                </span>
-                <span className="text-xs font-medium px-2 py-1 rounded-md bg-surface-container text-[#2f7d4f] dark:bg-surface-container dark:text-[#6bbf8a] tabular-nums">
-                  已就绪
-                </span>
-              </div>
-              <p className="text-xs text-on-surface-variant leading-relaxed">
-                {lang === 'zh'
-                  ? 'Firebase Cloud Messaging 服务凭据就绪，支持 Android 端离线唤醒与后台即时推送。'
-                  : 'FCM credentials active for Android background message delivery.'}
-              </p>
-            </div>
-            <div className="mt-3 pt-2 border-t border-outline-variant/40 text-xs text-outline">
-              协议: FCM HTTP v1 API
-            </div>
-          </div>
-
           {/* WebPush (VAPID) */}
           <div className="p-4    border-t border-outline-variant/60 flex flex-col justify-between">
             <div>
@@ -359,7 +301,7 @@ export const AdminNotifyChannelsSection: React.FC<EnterpriseSectionProps> = ({ i
                   WebPush (VAPID)
                 </span>
                 <span className="text-xs font-medium px-2 py-1 rounded-md bg-surface-container text-[#2f7d4f] dark:bg-surface-container dark:text-[#6bbf8a] tabular-nums">
-                  {vapidKey ? '已部署 (Active)' : '待配置'}
+                  {vapidKey ? '已配置' : vapidError ? '状态未获取' : '待配置'}
                 </span>
               </div>
               <p className="text-xs text-on-surface-variant leading-relaxed">
@@ -490,7 +432,7 @@ export const AdminAiServicesSection: React.FC<EnterpriseSectionProps> = ({
   }, [loadLlmConfig, loadAsrConfig]);
 
   // 区块 1 保存调用原 putLlmConfig
-  const handleSaveLlm = async () => {
+  const handleSaveLlm = async (test = false) => {
     if (!isAdmin) return;
     setSavingLlm(true);
     setLlmMsg(null);
@@ -504,37 +446,17 @@ export const AdminAiServicesSection: React.FC<EnterpriseSectionProps> = ({
       if (apiKey.trim()) {
         payload.api_key = apiKey.trim();
       }
-      if (companyId) {
-        await putCompanyLlmConfig(companyId, payload);
-      } else {
-        await putLlmConfig(payload);
-      }
-      setHasApiKey(true);
-      setApiKey('');
-      setLlmMsg({ type: 'ok', text: 'AI 大模型接入参数已成功保存' });
-      await loadLlmConfig();
+      const cfg = companyId ? await putCompanyLlmConfig(companyId, payload) : await putLlmConfig(payload);
+      setHasApiKey(Boolean(cfg.has_api_key)); setLlmConfig(cfg); setApiKey('');
+      if (test) {
+        setTestingLlm(true);
+        if (companyId) await testCompanyLlmConfig(companyId); else await testLlmConfig();
+        setLlmMsg({ type: 'ok', text: '已保存当前模型配置，连接测试通过' });
+      } else setLlmMsg({ type: 'ok', text: '模型配置已保存' });
     } catch (err) {
       setLlmMsg({ type: 'err', text: err instanceof Error ? err.message : '保存失败' });
     } finally {
-      setSavingLlm(false);
-    }
-  };
-
-  // 区块 1 测试调用原 testLlmConfig
-  const handleTestLlm = async () => {
-    setTestingLlm(true);
-    setLlmMsg(null);
-    try {
-      if (companyId) {
-        await testCompanyLlmConfig(companyId);
-      } else {
-        await testLlmConfig();
-      }
-      setLlmMsg({ type: 'ok', text: 'AI 模型连通性测试通过接口响应正常。' });
-    } catch (err) {
-      setLlmMsg({ type: 'err', text: err instanceof Error ? err.message : '连通测试失败，请检查 API Key 与 Base URL' });
-    } finally {
-      setTestingLlm(false);
+      setSavingLlm(false); setTestingLlm(false);
     }
   };
 
@@ -592,7 +514,7 @@ export const AdminAiServicesSection: React.FC<EnterpriseSectionProps> = ({
     }
   };
 
-  const isModelConfigured = Boolean(llmConfig?.configured || llmConfig?.has_api_key);
+  const isModelConfigured = llmConfig?.has_api_key === true;
   const providerChoices = providerOptions(llmConfig?.presets);
   const currentProviderLabel = providerChoices.find((x) => x.id === provider)?.label || provider;
 
@@ -736,18 +658,18 @@ export const AdminAiServicesSection: React.FC<EnterpriseSectionProps> = ({
               <button
                 type="button"
                 disabled={savingLlm}
-                onClick={handleSaveLlm}
+                onClick={() => void handleSaveLlm()}
                 className="px-4 py-2 bg-primary text-on-primary rounded-lg text-xs font-medium hover:opacity-90 disabled:opacity-50 transition-opacity tabular-nums"
               >
                 {savingLlm ? '保存中…' : '保存模型配置'}
               </button>
               <button
                 type="button"
-                disabled={testingLlm}
-                onClick={handleTestLlm}
+                disabled={savingLlm || testingLlm}
+                onClick={() => void handleSaveLlm(true)}
                 className="px-4 py-2 bg-surface-container-high text-on-surface rounded-lg text-xs font-medium hover:bg-surface-container-highest transition-ink-colors tabular-nums"
               >
-                {testingLlm ? '测试中…' : '连通性测试'}
+                {testingLlm ? '测试中…' : '保存并测试当前模型配置'}
               </button>
             </div>
           )}
@@ -1217,7 +1139,7 @@ export const AdminIntegrationsSection: React.FC<EnterpriseSectionProps> = ({ isA
               <div className="text-sm font-medium text-on-surface dark:text-on-surface tabular-nums">钉钉 (DingTalk)</div>
               {renderBadge('dingtalk')}
             </div>
-            <p className="text-xs text-on-surface-variant mt-1">协同考勤与群机器人工作通知推送</p>
+            <p className="text-xs text-on-surface-variant mt-1">企业成员可使用钉钉账号登录</p>
           </div>
 
           <div className="p-4    border-t border-outline-variant/60">

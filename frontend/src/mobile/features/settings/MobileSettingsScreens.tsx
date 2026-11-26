@@ -1,3 +1,4 @@
+import { apiRequest } from '../../../api/client';
 /**
  * 移动端设置中心 (Mobile Settings Screens)
  * 覆盖设计 ID:
@@ -182,9 +183,9 @@ export const MobileMeScreen: React.FC<SettingsSharedProps> = ({
           />
           <MobileListItem
             leading={<AppIcon name="bell" size={18} className="text-inherit" />}
-            title="通知与免打扰"
+            title="个人通知与免打扰"
             subtitle="推送渠道、提醒时段与免打扰"
-            onClick={() => push({ screen: 'me-notifications', title: '通知与免打扰' })}
+            onClick={() => push({ screen: 'me-notifications', title: '个人通知与免打扰' })}
           />
           <MobileListItem
             leading={<AppIcon name="sliders" size={18} className="text-inherit" />}
@@ -882,7 +883,7 @@ export const MobileNotificationSettingsScreen: React.FC<SettingsSharedProps> = (
 
   return (
     <div className="flex-1 flex flex-col w-full h-full overflow-y-auto pb-16 bg-surface dark:bg-surface text-on-surface dark:text-on-surface">
-      <MobileTopBar title="通知与免打扰" onBack={goBack} />
+      <MobileTopBar title="个人通知与免打扰" onBack={goBack} />
 
       <div className="px-4 py-4 max-w-xl mx-auto w-full flex flex-col gap-4">
         {testResult && (
@@ -1071,6 +1072,8 @@ export const MobileTaskDefaultsScreen: React.FC<SettingsSharedProps> = ({
 // ==========================================
 export const MobileBillingHelpScreen: React.FC<SettingsSharedProps> = () => {
   const { goBack } = useMobileNavigation();
+  const [exportError, setExportError] = useState('');
+  const [exportBusy, setExportBusy] = useState(false);
   const [privacy, setPrivacy] = useState<{ retention: string; export_endpoint: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [shortcutOpen, setShortcutOpen] = useState(false);
@@ -1098,13 +1101,22 @@ export const MobileBillingHelpScreen: React.FC<SettingsSharedProps> = () => {
               <div className="p-4 flex flex-col gap-3 text-xs">
                 <div className="flex justify-between py-1 border-b border-outline-variant dark:border-outline-variant">
                   <span className="text-on-surface-variant">审计数据保留周期</span>
-                  <span className="font-medium tabular-nums">{privacy?.retention || '180 天 (按企业合规归档)'}</span>
+                  <span className="font-medium tabular-nums">{privacy?.retention || '暂未取得保留期限'}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-outline-variant dark:border-outline-variant">
                   <span className="text-on-surface-variant">个人数据导出通道</span>
-                  <span className="font-medium text-primary underline tabular-nums">
-                    {privacy?.export_endpoint || '/api/v1/users/me/export'}
-                  </span>
+                  <button type="button" disabled={exportBusy} className="font-medium text-primary underline" onClick={async () => {
+                    setExportBusy(true); setExportError('');
+                    try {
+                      const data = await apiRequest('/users/me/export');
+                      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:'application/json'}));
+                      const link = document.createElement('a');
+                      link.href = url; link.download = '个人数据.json'; link.click();
+                      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    } catch (err) { setExportError(err instanceof Error ? err.message : '数据导出失败，请重试'); }
+                    finally { setExportBusy(false); }
+                  }}>{exportBusy ? '正在导出…' : '下载个人数据'}</button>
+                  {exportError && <span role="alert">{exportError}</span>}
                 </div>
               </div>
             </MobileListGroup>
@@ -1154,7 +1166,7 @@ export const MobileBillingHelpScreen: React.FC<SettingsSharedProps> = () => {
             {/* 应用版本与诊断开关 */}
             <div className="p-4 bg-surface-container-lowest dark:bg-surface-container rounded-xl border border-outline-variant/80 dark:border-outline-variant text-center flex flex-col gap-1 text-xs text-outline">
               <span className="font-medium text-on-surface-variant dark:text-outline tabular-nums">
-                工作梯 APP V2.0.0 (Build 20261019)
+                工作梯
               </span>
             </div>
           </>
@@ -1365,7 +1377,7 @@ export const MobileThirdPartyBindingsScreen: React.FC<SettingsSharedProps> = () 
           <MobileListItem
             leading={<AppIcon name="send" size={18} className="text-inherit" />}
             title="钉钉 (DingTalk)"
-            subtitle="协同考勤与群机器人通知"
+            subtitle="使用钉钉账号登录"
           />
           <MobileListItem
             leading={<AppIcon name="share" size={18} className="text-inherit" />}

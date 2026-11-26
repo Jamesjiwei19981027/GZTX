@@ -46,7 +46,7 @@ export const DelegationModal: React.FC<DelegationModalProps> = ({
   const reload = React.useCallback(() => {
     void listDelegations(companyId, projectId)
       .then((res) => setItems(res.items || []))
-      .catch(() => setItems([]));
+      .catch(err => { setItems([]); setError(err instanceof Error ? err.message : '委托列表加载失败'); });
   }, [companyId, projectId]);
 
   useEffect(() => {
@@ -236,11 +236,12 @@ export const DelegationModal: React.FC<DelegationModalProps> = ({
                   <div className="text-xs text-on-surface-variant truncate">{d.actions.map(action => { const item = DELEGATION_ACTIONS.find(item => item.key === action); return item ? zh ? item.zh : item.en : action; }).join('、')}</div>
                 </div>
                 {(canManage || d.grantor_user_id === currentUserId) && <button
-                  onClick={() =>
+                  onClick={() => {
+                    if (!window.confirm(`撤销对「${memberName(d.grantee_user_id)}」的项目委托？该成员将失去本次委托的操作权限。`)) return;
                     void revokeDelegation(d.id)
                       .then(reload)
-                      .catch((e) => setError(e instanceof Error ? e.message : 'revoke failed'))
-                  }
+                      .catch((e) => setError(e instanceof Error ? e.message : '撤销失败'));
+                  }}
                   className="text-xs font-medium text-error shrink-0 tabular-nums"
                 >
                   {zh ? '撤销' : 'Revoke'}

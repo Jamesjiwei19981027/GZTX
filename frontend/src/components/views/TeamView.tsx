@@ -9,6 +9,7 @@ import { canInviteToProject } from '../../mobile/features/projects/projectPermis
 import { CompanyMembersPanel } from '../CompanyMembersPanel';
 
 interface TeamViewProps {
+  initialInviteOpen?: boolean;
   onSelectMember?: (member: TeamMember) => void;
   onNavigateToMessages?: () => void;
   onCreateCompany?: () => void;
@@ -23,7 +24,7 @@ interface TeamViewProps {
 }
 
 export const TeamView: React.FC<TeamViewProps> = ({
-  onNavigateToMessages,
+  onNavigateToMessages, initialInviteOpen = false,
   onSelectMember,
   onCreateCompany,
   onCreateProject,
@@ -36,9 +37,15 @@ export const TeamView: React.FC<TeamViewProps> = ({
 }) => {
   const [tab, setTab] = useState<'project' | 'company'>('project');
   const [canPull, setCanPull] = useState(false);
+  const [memberRevision, setMemberRevision] = useState(0);
+  useEffect(() => {
+    const reload = () => setMemberRevision(value => value + 1);
+    window.addEventListener('project-members-changed', reload);
+    return () => window.removeEventListener('project-members-changed', reload);
+  }, []);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isInviteOpen, setIsInviteOpen] = useState(false);
+  const [isInviteOpen, setIsInviteOpen] = useState(initialInviteOpen);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
@@ -53,6 +60,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
       return;
     }
     let cancelled = false;
+    setCanPull(false);
     void getMyPermissions(backendPid)
       .then((p) => {
         if (!cancelled) setCanPull(canInviteToProject(p));
@@ -116,7 +124,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [backendPid, companyId, lang]);
+  }, [backendPid, companyId, lang, memberRevision]);
 
   const filteredMembers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -315,7 +323,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
         ))}
       </div>}
 
-      {isInviteOpen && (
+      {isInviteOpen && canPull && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={(e) => void handleInvite(e)}

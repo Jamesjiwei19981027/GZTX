@@ -131,8 +131,8 @@ const atts = paging.normalizeAttachments([
 ])
 assert.deepEqual(atts.map((a) => [a.fileId, a.name, a.sizeBytes]), [[7, '报告.pdf', 2048], [undefined, '链接', undefined]])
 assert.equal(paging.formatFileSize(2048), '2.0 KB')
-assert.ok(chat.includes('data-testid="chat-attachment"') && chat.includes('downloadCollabFile(att.fileId)'))
-assert.ok(/downloadCollabFile[\s\S]{0,400}Authorization/.test(src('api/shell.ts')))
+assert.ok(chat.includes('data-testid="chat-attachment"') && /downloadCollabFile\(att\.fileId!?\)/.test(chat))
+assert.ok(/downloadCollabFile[\s\S]{0,150}apiBlob/.test(src('api/shell.ts')) && src('api/client.ts').includes("headers.set('Authorization', `Bearer ${token}`)"))
 
 // C-8：收件箱没有英文文案 / 原始键名
 const inbox = src('components/views/InboxView.tsx')

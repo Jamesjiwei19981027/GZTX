@@ -87,16 +87,16 @@ test('APP back protects unsaved schedule edits and keeps the form when continuin
   await expect(page.getByRole('region', { name: '首页日程日历' }).getByRole('button', { name: /09:30.*今日日程/ })).toBeVisible();
 });
 
-test('APP editing a personal schedule inside a project preserves its personal scope', async ({ page }) => {
+test('APP personal schedules retain edits in all projects and stay outside a specific project', async ({ page }) => {
   await openHome(page, true, true);
-  await page.getByRole('button', { name: '项目列表', exact: true }).click();
-  await page.getByText('测试项目', { exact: true }).click();
-  await page.getByRole('region', { name: '首页日程日历' }).getByRole('button', { name: /09:30.*今日日程/ }).click();
+  const calendar = page.getByRole('region', { name: '首页日程日历' });
+  await calendar.getByRole('button', { name: /09:30.*今日日程/ }).click();
   await page.getByLabel('截止时刻', { exact: true }).fill('10:30');
   await page.getByRole('button', { name: '确认更新任务', exact: true }).click();
+  await expect(calendar.getByRole('button', { name: /10:30.*今日日程/ })).toBeVisible();
   await page.getByRole('button', { name: '项目列表', exact: true }).click();
-  await page.getByText('另一个项目', { exact: true }).click();
-  await expect(page.getByRole('region', { name: '首页日程日历' }).getByRole('button', { name: /10:30.*今日日程/ })).toBeVisible();
+  await page.getByText('测试项目', { exact: true }).click();
+  await expect(calendar.getByRole('button', { name: /10:30.*今日日程/ })).toHaveCount(0);
 });
 
 test('APP newly created task immediately appears in shared task workspace', async ({ page }) => {
@@ -138,7 +138,7 @@ for (const mobile of [true, false]) {
     await expect(page.getByLabel('截止日期', { exact: true })).toHaveValue('2026-10-21');
     await page.getByLabel('截止日期', { exact: true }).fill('2026-10-22');
     await page.getByLabel('截止时刻', { exact: true }).fill('14:45');
-    await page.getByRole('button', { name: mobile ? '确认更新任务' : '保存日程', exact: true }).click();
+    await page.getByRole('button', { name: mobile ? '确认更新任务' : '保存修改', exact: true }).click();
     await expect.poll(() => updates.length).toBe(1);
     expect(updates[0].due_date).toBe('2026-10-22T06:45:00.000Z');
     if (!mobile) await page.getByRole('button', { name: '关闭任务详情', exact: true }).click();
@@ -176,7 +176,7 @@ for (const mobile of [true, false]) {
     await page.getByRole('region', { name: '首页日程日历' }).getByRole('button', { name: /09:30.*今日日程/ }).click();
     await page.getByLabel('截止日期', { exact: true }).fill('');
     await page.getByLabel('截止时刻', { exact: true }).fill('');
-    await page.getByRole('button', { name: mobile ? '确认更新任务' : '保存日程', exact: true }).click();
+    await page.getByRole('button', { name: mobile ? '确认更新任务' : '保存修改', exact: true }).click();
     await expect.poll(() => updates.length).toBe(1);
     expect(updates[0].due_date).toBeNull();
   });
@@ -187,7 +187,7 @@ for (const mobile of [true, false]) {
     await page.getByLabel('截止日期', { exact: true }).fill('2026-10-22');
     await page.getByLabel('截止时刻', { exact: true }).fill('16:30');
     await page.route('**/api/v1/tasks/101', route => route.fulfill({ status: 503, json: { code: 503, message: '测试网络错误' } }), { times: 1 });
-    const save = page.getByRole('button', { name: mobile ? '确认更新任务' : '保存日程', exact: true });
+    const save = page.getByRole('button', { name: mobile ? '确认更新任务' : '保存修改', exact: true });
     await save.click();
     await expect(page.getByText(/测试网络错误|日程保存失败/).first()).toBeVisible();
     await expect(page.getByLabel('截止日期', { exact: true })).toHaveValue('2026-10-22');

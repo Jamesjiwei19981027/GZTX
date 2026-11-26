@@ -1,4 +1,10 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
+import { TaskAttachmentList } from '../../../components/TaskAttachmentList';
+import { buildTaskReminders, reminderChoices, reminderSelection } from '../../../utils/taskReminders';
+import { useTaskMembers } from '../../../utils/useTaskMembers';
+import { formatDateLocal, shiftCalendarCursor } from '../../../components/views/calendarUtils';
+import { parseNlDate } from '../../../utils/nlDate';
+import { parseQuickAddSyntax } from '../../../utils/quickAddSyntax';
 import { TaskScheduleHistory } from '../../../components/TaskScheduleHistory';
 import {
   createTask,
@@ -14,6 +20,7 @@ import {
   uploadTaskAttachment,
   listCategories,
   listTags,
+  createTag,
   type BackendTask,
   type BackendChecklistItem,
   type TaskExtractDraft,
@@ -56,7 +63,8 @@ export interface MobileTaskDetailSheetProps {
   onEditTask?: (task: Task) => void;
   onDeleteTask?: (taskId: string) => Promise<void>;
   onToggleCompletion?: (task: Task) => Promise<void>;
-  onNavigateToNode?: (nodeId: string) => void;
+  onNavigateToNode?: (nodeId: string, projectId: string) => void;
+  onSaved?: (task: Task) => void;
   lang?: Language;
 }
 
@@ -68,14 +76,17 @@ export const MobileTaskDetailSheet: React.FC<MobileTaskDetailSheetProps> = ({
   onDeleteTask,
   onToggleCompletion,
   onNavigateToNode,
+  onSaved,
   lang = 'zh',
 }) => {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const [error, setError] = useState('');
+  useEffect(() => { setError(''); setConfirmDelete(false); }, [task?.id]);
   if (!task) return null;
 
-  const isLinkedToAxis = Boolean(task.linkedNodeId);
+  const isLinkedToAxis = Boolean(task.readonlyProjection);
   const isDone = task.status === 'Done';
 
   const handleDelete = async () => {
@@ -142,7 +153,11 @@ export const MobileTaskDetailSheet: React.FC<MobileTaskDetailSheetProps> = ({
             <button
               type="button"
               disabled={busy}
-              onClick={() => onToggleCompletion(task)}
+              onClick={async () => {
+                setBusy(true);
+                try {await onToggleCompletion(task);}
+                finally {setBusy(false);}
+              }}
               className={`min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center shrink-0 border ${
                 isDone
                   ? 'bg-surface-container border-outline-variant text-[#2f7d4f] dark:bg-surface-container dark:border-[#6bbf8a]'
@@ -163,13 +178,13 @@ export const MobileTaskDetailSheet: React.FC<MobileTaskDetailSheetProps> = ({
               <span>人轴责任链关联事项 (只读)</span>
             </div>
             <p className="text-xs leading-relaxed text-on-surface-variant dark:text-on-surface-variant">
-              此任务由人轴事项节点同步生成，其实施状态与交付证据由责任链统一把控，不可在待办中单独直接勾结完成。
+              此任务由人轴事项节点同步生成，其实施状态与交付证据由责任链统一把控，请前往责任节点更新进展。
             </p>
             {onNavigateToNode && task.linkedNodeId && (
               <button
                 type="button"
                 onClick={() => {
-                  onNavigateToNode(task.linkedNodeId!);
+                  onNavigateToNode(task.linkedNodeId!, task.projectId);
                   onClose();
                 }}
                 className="min-h-[40px] px-3 rounded-lg bg-surface-container text-on-surface font-medium text-xs flex items-center justify-center gap-1 self-start mt-1 active:opacity-90 tabular-nums"
@@ -206,7 +221,7 @@ export const MobileTaskDetailSheet: React.FC<MobileTaskDetailSheetProps> = ({
               title="重复规则"
               trailing={
                 <span className="text-xs text-primary">
-                  {task.recurrenceRule || '周期重复'}
+                  {({daily:'每天', weekdays:'工作日', weekly:'每周', monthly:'每月'} as Record<string,string>)[task.recurrenceRule || ''] || '周期重复'}
                 </span>
               }
               showChevron={false}
@@ -232,6 +247,16 @@ export const MobileTaskDetailSheet: React.FC<MobileTaskDetailSheetProps> = ({
             {task.subtasks.map((st) => (
               <MobileListItem
                 key={st.id}
+                onClick={isLinkedToAxis || busy ? undefined : async () => {
+                  setBusy(true);
+                  setError('');
+                  try {
+                    const checklist = task.subtasks.map(item => item.id === st.id ? {...item, completed: !item.completed} : item);
+                    const updated = await updateTask(Number(task.id), {checklist});
+                    onSaved?.(mapTask(updated));
+                  } catch (err) {setError(err instanceof Error ? err.message : '清单项保存失败');}
+                  finally {setBusy(false);}
+                }}
                 leading={
                   <div
                     className={`w-4 h-4 rounded-md border flex items-center justify-center ${
@@ -254,6 +279,8 @@ export const MobileTaskDetailSheet: React.FC<MobileTaskDetailSheetProps> = ({
           </MobileListGroup>
         )}
 
+        <TaskAttachmentList task={task}/>
+        {error && <p role="alert" className="text-error">{error}</p>}
         {/* 底部操作栏 */}
         <div className="pt-2 flex gap-3">
           {onEditTask && !isLinkedToAxis && (
@@ -287,7 +314,7 @@ export const MobileTaskDetailSheet: React.FC<MobileTaskDetailSheetProps> = ({
         isOpen={confirmDelete}
         title="放入回收站？"
         message="任务将被移至回收站，保留 30 天后自动清除。期间可随时恢复。"
-        confirmText="移至回收站"
+        confirmLabel="移至回收站"
         destructive
         onConfirm={handleDelete}
         onCancel={() => setConfirmDelete(false)}
@@ -306,8 +333,12 @@ export interface MobileTaskEditScreenProps {
   onDirtyChange?: (dirty: boolean) => void;
   onSaveTask: (savedTask: Task) => Promise<void>;
   editingTask?: Task | null;
+  sourceDraft?: {title:string;description:string;sourceChannel:string};
   projectId: string; // 'all' 或数字字符串
   projectName?: string;
+  projects?: Project[];
+  memberProjectId?: string;
+  companyId?: number | null;
   members?: TeamMember[];
   categories?: { id: number; name: string }[];
   tags?: { id: number; name: string }[];
@@ -325,9 +356,13 @@ export const MobileTaskEditScreen: React.FC<MobileTaskEditScreenProps> = ({
   onDirtyChange,
   onSaveTask,
   editingTask,
+  sourceDraft,
   projectId,
   projectName = '',
-  members = [],
+  members: currentMembers = [],
+  projects = [],
+  companyId,
+  memberProjectId = projectId,
   categories = [],
   tags = [],
   defaultDate,
@@ -337,15 +372,10 @@ export const MobileTaskEditScreen: React.FC<MobileTaskEditScreenProps> = ({
 }) => {
   const isEditing = Boolean(editingTask);
 
-  // 严格遵守规范：使用 normalizeTaskScope 解析归属
-  const taskScope = useMemo(() => {
-    try {
-      return normalizeTaskScope(projectId);
-    } catch {
-      return { project_id: null, origin: 'personal' as const };
-    }
-  }, [projectId]);
-
+  const [selectedProject, setSelectedProject] = useState(projectId || 'all');
+  const taskScope = useMemo(() => normalizeTaskScope(selectedProject), [selectedProject]);
+  const {items: members, error: memberError} = useTaskMembers(selectedProject, memberProjectId, currentMembers, isOpen);
+  const [reminder,setReminder] = useState('none');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<Status>('To Do');
@@ -370,6 +400,9 @@ export const MobileTaskEditScreen: React.FC<MobileTaskEditScreenProps> = ({
 
   // 初始化或回填表单
   useEffect(() => {
+    if (!isOpen) return;
+    setSelectedProject(projectId || 'all');
+    setReminder(editingTask ? reminderSelection(editingTask.reminders, editingTask.dueDate, editingTask.dueTime) : 'none');
     if (editingTask) {
       setTitle(editingTask.title);
       setDescription(editingTask.description || '');
@@ -390,8 +423,8 @@ export const MobileTaskEditScreen: React.FC<MobileTaskEditScreenProps> = ({
         })) || [],
       );
     } else {
-      setTitle('');
-      setDescription('');
+      setTitle(sourceDraft?.title || '');
+      setDescription(sourceDraft?.description || '');
       setStatus(defaultStatus || 'To Do');
       setPriority(defaultPriority);
       setDueDate(defaultDate || '');
@@ -433,19 +466,35 @@ export const MobileTaskEditScreen: React.FC<MobileTaskEditScreenProps> = ({
     const apiDue = toApiDueDate(dueDate, dueTime);
 
     try {
+      const unchanged = editingTask && reminder === reminderSelection(editingTask.reminders, editingTask.dueDate, editingTask.dueTime)
+        && dueDate === editingTask.dueDate && dueTime === (editingTask.dueTime ?? '');
+      const reminders = unchanged ? undefined : buildTaskReminders(reminder, dueDate, dueTime, editingTask?.reminders);
       if (isEditing && editingTask) {
-        const updated = await updateTask(Number(editingTask.id), {
+        const completing = status === 'Done' && editingTask.status !== 'Done';
+        let updated = await updateTask(Number(editingTask.id), {
+          project_id: taskScope.project_id,
+          project_node_id: (editingTask.projectId || 'all') !== selectedProject ? null : undefined,
+          origin: taskScope.origin,
+          company_id: companyId,
+          is_recurring: isRecurring,
+          recurrence_rule: isRecurring ? recurrenceRule : null,
+          reminders,
           title: title.trim(),
           description: description.trim(),
           priority: uiPriorityToApi(priority),
-          status: uiStatusToApi(status),
+          status: completing ? undefined : uiStatusToApi(status),
           due_date: apiDue || null,
           category_id: selectedCategoryId || null,
           tag_ids: selectedTagIds,
           assignee_user_ids: assigneeUserIds,
           checklist: subtasks,
         });
-        const mapped = mapTask(updated, projectId);
+        if (completing) {
+          const completed = await completeTask(Number(editingTask.id));
+          if (completed.next_instance) await onSaveTask(mapTask(completed.next_instance));
+          updated = completed;
+        }
+        const mapped = mapTask(updated);
         await onSaveTask(mapped);
         onClose();
       } else {
@@ -457,6 +506,10 @@ export const MobileTaskEditScreen: React.FC<MobileTaskEditScreenProps> = ({
           due_date: apiDue,
           project_id: taskScope.project_id,
           origin: taskScope.origin,
+          company_id: companyId,
+          linked_readonly: false,
+          reminders,
+          source_channel: sourceDraft?.sourceChannel,
           category_id: selectedCategoryId,
           tag_ids: selectedTagIds,
           assignee_user_ids: assigneeUserIds,
@@ -464,13 +517,13 @@ export const MobileTaskEditScreen: React.FC<MobileTaskEditScreenProps> = ({
           recurrence_rule: isRecurring ? recurrenceRule : null,
           checklist: subtasks,
         });
-        const mapped = mapTask(created, projectId);
+        const mapped = mapTask(created);
         await onSaveTask(mapped);
         onClose();
       }
     } catch (err) {
       // 关键规范：保存失败必须保留用户所有输入，禁止清空
-      setError(err instanceof ApiError ? err.message : '保存任务失败，请检查网络或输入');
+      setError(err instanceof Error ? err.message : '保存任务失败，请检查网络或输入');
     } finally {
       setBusy(false);
     }
@@ -485,16 +538,13 @@ export const MobileTaskEditScreen: React.FC<MobileTaskEditScreenProps> = ({
       defaultSnap="full"
     >
       <form onSubmit={handleSubmit} onChangeCapture={() => onDirtyChange?.(true)} className="flex flex-col gap-4 pb-12">
-        {/* 所属范围明确指示 */}
-        <div className="p-3 bg-surface-container-lowest dark:bg-surface-container rounded-xl text-xs text-primary flex items-center gap-2">
-          <AppIcon name="work" size={18} />
-          <span>
-            {taskScope.origin === 'personal'
-              ? '任务所属范围：个人私有待办（跨项目总览可见）'
-              : `任务所属范围：项目【${projectName || `项目 #${taskScope.project_id}`}】`}
-          </span>
-        </div>
-
+        <MobileField label="归属项目">
+          <select aria-label="归属项目" value={selectedProject} className="min-h-11 w-full rounded-lg border border-outline-variant bg-surface p-2" onChange={e => {setSelectedProject(e.target.value); setAssigneeUserIds([]);}}>
+            <option value="all">个人待办</option>
+            {projects.filter(p => p.id !== 'all').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </MobileField>
+        {memberError && <p role="alert" className="text-error">{memberError}</p>}
         {/* 标题 */}
         <MobileField label="任务标题" required>
           <MobileInput
@@ -566,10 +616,14 @@ export const MobileTaskEditScreen: React.FC<MobileTaskEditScreenProps> = ({
               </MobileField>
             </div>
 
+            <MobileField label="提醒时间"><select value={reminder} className="min-h-11 w-full rounded-lg border border-outline-variant bg-surface p-2" onChange={e => setReminder(e.target.value)}>
+              {reminder === 'keep' && <option value="keep">保留现有提醒</option>}
+              {reminderChoices.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+            </select></MobileField>
             {editingTask && <TaskScheduleHistory taskId={editingTask.id} revision={`${editingTask.dueDate}:${editingTask.dueTime}`} />}
             <div className="flex items-center justify-between pt-1">
               <span className="text-xs font-medium text-on-surface dark:text-outline tabular-nums">
-                周期性重复任务 (RRULE)
+                周期重复
               </span>
               <input
                 type="checkbox"
@@ -588,7 +642,7 @@ export const MobileTaskEditScreen: React.FC<MobileTaskEditScreenProps> = ({
                 <option value="daily">每天重复</option>
                 <option value="weekdays">每个工作日</option>
                 <option value="weekly">每周重复</option>
-                <option value="monthly">每月重复 (Monthly)</option>
+                <option value="monthly">每月重复</option>
               </select>
             )}
           </div>
@@ -722,9 +776,10 @@ export const MobileQuickAddSheet: React.FC<{
   onClose: () => void;
   onCreated: (task: Task) => void;
   projectId: string;
+  defaultPriority?: Priority;
   projectName?: string;
   lang?: Language;
-}> = ({ isOpen, onClose, onCreated, projectId, projectName = '', lang = 'zh' }) => {
+}> = ({ isOpen, onClose, onCreated, projectId, projectName = '', defaultPriority = 'Medium', lang = 'zh' }) => {
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -744,8 +799,20 @@ export const MobileQuickAddSheet: React.FC<{
     setBusy(true);
     setError(null);
     try {
+      const parsed = parseNlDate(title);
+      const syntax = parseQuickAddSyntax(parsed.cleanedText || title);
+      const known = syntax.tags.length ? await listTags() : [];
+      const tagIds: number[] = [];
+      for (const name of syntax.tags) {
+        const tag = known.find(item => item.name === name) || await createTag(name);
+        tagIds.push(tag.id);
+      }
       const created = await createTask({
-        title: title.trim(),
+        title: syntax.title || title.trim(),
+        due_date: parsed.date?.toISOString(),
+        priority: uiPriorityToApi(syntax.priority || defaultPriority as Priority),
+        tag_ids: tagIds,
+        linked_readonly: false,
         project_id: scope.project_id,
         origin: scope.origin,
       });
@@ -857,7 +924,8 @@ export const MobileTaskExtractChatSheet: React.FC<{
     setError(null);
     try {
       const created = await createTask({
-        title: draft.title,
+        linked_readonly: false,
+        title: draft.title.trim(),
         description: draft.description,
         priority: draft.priority,
         status: draft.status,
@@ -923,24 +991,16 @@ export const MobileTaskExtractChatSheet: React.FC<{
               <span>已生成任务草稿 (需确认后入库)</span>
             </div>
 
-            <div className="space-y-1">
-              <div className="text-sm font-medium text-on-surface dark:text-on-surface tabular-nums">
-                {draft.title}
-              </div>
-              {draft.description && (
-                <div className="text-xs text-on-surface-variant dark:text-outline">
-                  {draft.description}
-                </div>
-              )}
-              {draft.due_date && (
-                <div className="text-xs text-[#a86412]">截止日期: {draft.due_date}</div>
-              )}
-            </div>
-
+            <MobileField label="任务标题"><MobileInput value={draft.title} onChange={e => setDraft({...draft, title:e.target.value})}/></MobileField>
+            <MobileField label="任务描述"><MobileTextarea value={draft.description || ''} onChange={e => setDraft({...draft, description:e.target.value})}/></MobileField>
+            <MobileField label="优先级"><select value={draft.priority} onChange={e => setDraft({...draft, priority:Number(e.target.value)})}>
+              <option value="0">低</option><option value="1">中</option><option value="2">高</option>
+            </select></MobileField>
+            <MobileField label="截止时间"><input type="datetime-local" value={draft.due_date ? `${fromApiDueDate(draft.due_date).date}T${fromApiDueDate(draft.due_date).time || '00:00'}` : ''} onChange={e => setDraft({...draft, due_date:e.target.value ? new Date(e.target.value).toISOString() : null})}/></MobileField>
             <div className="flex gap-2 pt-2">
               <button
                 type="button"
-                disabled={creating}
+                disabled={creating || !draft.title.trim()}
                 onClick={handleConfirmCreate}
                 className="flex-1 min-h-[44px] rounded-lg bg-primary text-on-primary font-medium text-xs active:opacity-90 tabular-nums"
               >
@@ -1090,12 +1150,13 @@ export const MobileKanbanScreen: React.FC<{
                 >
                   <button
                     type="button"
+                    disabled={task.readonlyProjection}
                     onClick={() =>
                       setMovingTaskId(movingTaskId === task.id ? null : task.id)
                     }
                     className="min-h-[32px] px-2 rounded-lg border border-outline-variant dark:border-outline-variant bg-surface dark:bg-surface-container-lowest text-xs font-medium text-on-surface dark:text-outline flex items-center gap-1 active:bg-surface-container tabular-nums"
                   >
-                    <span>移动状态</span>
+                    <span>{task.readonlyProjection ? '人轴投影 · 只读' : '移动状态'}</span>
                     <AppIcon name="chevron-down" size={18} />
                   </button>
 
@@ -1138,7 +1199,7 @@ export const MobileCalendarScreen: React.FC<{
 }> = ({ tasks, onSelectTask, onOpenNewTaskWithDate, onBack, lang = 'zh' }) => {
   const [viewMode, setViewMode] = useState<'month' | 'week'>('month');
   const [selectedDate, setSelectedDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
+    formatDateLocal(new Date()),
   );
 
   const selectedDateTasks = useMemo(() => {
@@ -1147,7 +1208,15 @@ export const MobileCalendarScreen: React.FC<{
 
   // 生成当前月 7x5 网格
   const currentMonthDays = useMemo(() => {
-    const cur = new Date(selectedDate);
+    const cur = new Date(selectedDate + 'T12:00:00');
+    if (viewMode === 'week') {
+      const start = new Date(cur);
+      start.setDate(start.getDate() - start.getDay());
+      return Array.from({length: 7}, (_, offset) => {
+        const day = new Date(start); day.setDate(day.getDate() + offset);
+        return {dateStr: formatDateLocal(day), dayNum:day.getDate(), isCurrentMonth:true};
+      });
+    }
     const year = cur.getFullYear();
     const month = cur.getMonth();
     const firstDay = new Date(year, month, 1).getDay();
@@ -1163,7 +1232,9 @@ export const MobileCalendarScreen: React.FC<{
       days.push({ dateStr: dStr, dayNum: d, isCurrentMonth: true });
     }
     return days;
-  }, [selectedDate]);
+  }, [selectedDate, viewMode]);
+
+  const changePeriod = (amount: number) => setSelectedDate(formatDateLocal(shiftCalendarCursor(new Date(selectedDate + 'T12:00:00'), viewMode, amount)));
 
   return (
     <div className="flex flex-col h-full bg-surface dark:bg-surface text-on-surface dark:text-on-surface">
@@ -1192,6 +1263,7 @@ export const MobileCalendarScreen: React.FC<{
 
       {/* 日历网格区 */}
       <div className="p-4 bg-surface-container-lowest dark:bg-surface-container-lowest border-b border-outline-variant dark:border-outline-variant">
+        <div className="flex items-center justify-between mb-2"><button onClick={() => changePeriod(-1)}>上{viewMode === 'week' ? '周' : '月'}</button><strong>{selectedDate.slice(0,7)}</strong><button onClick={() => changePeriod(1)}>下{viewMode === 'week' ? '周' : '月'}</button></div>
         <div className="grid grid-cols-7 gap-1 text-center text-xs font-medium text-outline mb-2 tabular-nums">
           <span>日</span>
           <span>一</span>
@@ -1335,6 +1407,7 @@ export const MobileMyTasksScreen: React.FC<{
     });
   }, [tasks, filterStatus, filterPriority, search]);
 
+  const editableTasks = filteredTasks.filter(t => !t.readonlyProjection);
   const toggleSelectId = (id: string) => {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
@@ -1342,10 +1415,10 @@ export const MobileMyTasksScreen: React.FC<{
   };
 
   const handleSelectAll = () => {
-    if (selectedIds.length === filteredTasks.length) {
+    if (selectedIds.length === editableTasks.length) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(filteredTasks.map((t) => t.id));
+      setSelectedIds(editableTasks.map((t) => t.id));
     }
   };
 
@@ -1365,7 +1438,7 @@ export const MobileMyTasksScreen: React.FC<{
   };
 
   const handleDoBatchDelete = async () => {
-    if (selectedIds.length === 0) return;
+    if (!selectedIds.length || !window.confirm(`将选中的 ${selectedIds.length} 个任务移到回收站？`)) return;
     setBusy(true);
     setBatchError(null);
     try {
@@ -1489,7 +1562,7 @@ export const MobileMyTasksScreen: React.FC<{
               onClick={handleSelectAll}
               className="font-medium underline tabular-nums"
             >
-              {selectedIds.length === filteredTasks.length ? '取消全选' : '全选本页'}
+              {selectedIds.length === editableTasks.length ? '取消全选' : '全选本页'}
             </button>
             <span>已选 {selectedIds.length} 项</span>
           </div>
@@ -1546,6 +1619,8 @@ export const MobileMyTasksScreen: React.FC<{
                       <input
                         type="checkbox"
                         checked={isSelected}
+                        disabled={t.readonlyProjection}
+                        onClick={e => e.stopPropagation()}
                         onChange={() => toggleSelectId(t.id)}
                         className="w-5 h-5 rounded accent-[#0058BE]"
                       />
@@ -1554,9 +1629,10 @@ export const MobileMyTasksScreen: React.FC<{
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onToggleCompletion(t);
+                          if (!t.readonlyProjection) onToggleCompletion(t);
                         }}
                         className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center text-outline hover:text-[#2f7d4f]"
+                        disabled={t.readonlyProjection}
                         aria-label={isDone ? '标为未完成' : '完成任务'}
                       >
                         <div
@@ -1584,7 +1660,7 @@ export const MobileMyTasksScreen: React.FC<{
                           高优
                         </span>
                       )}
-                      {t.linkedNodeId && (
+                      {t.readonlyProjection && (
                         <span className="text-xs px-2 py-1 rounded bg-surface-container text-on-surface-variant font-medium tabular-nums">
                           人轴
                         </span>
@@ -1592,7 +1668,7 @@ export const MobileMyTasksScreen: React.FC<{
                     </div>
                   }
                   onClick={() => {
-                    if (batchMode) toggleSelectId(t.id);
+                    if (batchMode && !t.readonlyProjection) toggleSelectId(t.id);
                     else onSelectTask(t);
                   }}
                 />

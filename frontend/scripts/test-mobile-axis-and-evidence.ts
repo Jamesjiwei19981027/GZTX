@@ -144,7 +144,7 @@ assert.ok(
 );
 assert.ok(
   axisSource.includes('请先选择具体项目') &&
-  axisSource.includes('你还没有加入任何项目，或当前是“全部项目”。加入或选择一个项目后再查看人轴。'),
+  axisSource.includes('选择要查看的项目责任链。') && axisSource.includes('onSelectProject?.(project)') && !axisSource.includes("projects.find((project) => String(project.id) !== 'all')"),
   'MobileAxisScreens.tsx 必须在 !pid 时渲染 MobileEmptyState 提示请先选择具体项目',
 );
 console.log('✓ People Axis empty state properly configured without endless loading');

@@ -10,6 +10,7 @@ import {
   createChannelSummary,
   createConversationSummary,
   type CommunicationSummary,
+  listConversationFiles,
   listChannelFiles,
   uploadChannelFile,
   listPinnedLinks,
@@ -65,6 +66,7 @@ export const MobileMessageListScreen: React.FC<MobileMessageScreensProps & {
   onBack,
   lang = 'zh',
 }) => {
+  const channelScope = Number(projectId) > 0 ? '项目频道' : '公司频道';
   const [channels, setChannels] = useState<{ id: number; key: string; name: string }[]>([]);
   const [conversations, setConversations] = useState<DirectConversation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -136,7 +138,7 @@ export const MobileMessageListScreen: React.FC<MobileMessageScreensProps & {
               : 'bg-surface-container dark:bg-surface-container-lowest text-on-surface-variant dark:text-outline'
           }`}
         >
-          项目频道 ({channels.length})
+          {channelScope} ({channels.length})
         </button>
         <button
           type="button"
@@ -157,7 +159,7 @@ export const MobileMessageListScreen: React.FC<MobileMessageScreensProps & {
         ) : chatType === 'channels' ? (
           channels.length === 0 ? (
             <MobileEmptyState
-              title="暂无项目频道"
+              title={`暂无${channelScope}`}
               description="选择项目后可进入项目频道，也可选择工作联系人发起私聊"
               actionLabel="选择工作联系人"
               onAction={onOpenNewChat}
@@ -173,7 +175,7 @@ export const MobileMessageListScreen: React.FC<MobileMessageScreensProps & {
                     </div>
                   }
                   title={ch.name}
-                  subtitle={`项目公共频道 #${ch.key}`}
+                  subtitle={channelScope}
                   onClick={() => onSelectChannel(ch)}
                 />
               ))}
@@ -249,6 +251,7 @@ export const MobileChatDetailScreen: React.FC<{
   const [messages, setMessages] = useState<any[]>([]);
   const [inputText, setInputText] = useState('');
   const [sending, setSending] = useState(false);
+  const [sendError,setSendError] = useState('');
   const [selectedMessage, setSelectedMessage] = useState<any | null>(null);
   const [summary, setSummary] = useState<CommunicationSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -321,11 +324,12 @@ export const MobileChatDetailScreen: React.FC<{
     setDownloadError(null);
     try {
       if (!att.fileId) {
-        if (att.url) window.open(att.url, '_blank', 'noopener,noreferrer');
-        return;
+        const match = att.url?.match(/\/collab\/files\/(\d+)\/download(?:[?#]|$)/);
+        if (!match) throw new Error('未找到可下载的附件原件');
+        att = { ...att, fileId: Number(match[1]) };
       }
       // 下载接口需要登录凭证，不能直接用 <a href>：先 fetch 成 blob 再保存
-      const blob = await downloadCollabFile(att.fileId);
+      const blob = await downloadCollabFile(att.fileId!);
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
@@ -341,7 +345,7 @@ export const MobileChatDetailScreen: React.FC<{
     e.preventDefault();
     if (!inputText.trim() || sending) return;
     const textToSend = inputText.trim();
-    setInputText('');
+    setSendError('');
     setSending(true);
     try {
       if (type === 'channel') {
@@ -349,9 +353,10 @@ export const MobileChatDetailScreen: React.FC<{
       } else {
         await postDirectMessage(id, textToSend);
       }
+      setInputText('');
       await fetchMessages();
-    } catch {
-      setInputText(textToSend); // 失败保留
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : '消息发送失败');
     } finally {
       setSending(false);
     }
@@ -401,27 +406,6 @@ export const MobileChatDetailScreen: React.FC<{
         </h1>
 
         <div className="flex items-center gap-1">
-          {onOpenCall && (
-            <>
-              <button
-                type="button"
-                onClick={() => onOpenCall(name, 'audio', type === 'direct' ? id : undefined)}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-on-surface-variant dark:text-outline"
-                aria-label="语音通话"
-              >
-                <AppIcon name="phone" size={18} />
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenCall(name, 'video', type === 'direct' ? id : undefined)}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-on-surface-variant dark:text-outline"
-                aria-label="视频通话"
-              >
-                <AppIcon name="video" size={18} />
-              </button>
-            </>
-          )}
-
           <button
             type="button"
             onClick={() => void handleSummary()}
@@ -446,6 +430,7 @@ export const MobileChatDetailScreen: React.FC<{
       {summary && (
         <section className="mx-3 mt-3 p-3 rounded-xl bg-surface-container-lowest dark:bg-surface-container border border-primary dark:border-primary text-xs space-y-2">
           <div className="font-medium text-primary tabular-nums">AI 聊天总结 · {summary.source_count} 条来源</div>
+          <button type="button" className="text-primary text-xs" onClick={() => setSummary(null)}>关闭总结</button>
           <p className="whitespace-pre-wrap leading-relaxed text-on-surface dark:text-outline">{summary.summary_text}</p>
           <div className="text-xs text-on-surface-variant">生成方式：{summary.provider === 'deterministic' ? '事实规则摘要' : summary.provider}</div>
         </section>
@@ -549,6 +534,7 @@ export const MobileChatDetailScreen: React.FC<{
       </div>
 
       {/* 底部可达输入栏 */}
+      {sendError && <p role="alert" className="px-4 text-error text-xs">{sendError} · 原文已保留</p>}
       <form
         onSubmit={handleSend}
         className="p-3 bg-surface-container-lowest dark:bg-surface-container-lowest border-t border-outline-variant dark:border-outline-variant flex items-center gap-2 shrink-0"
@@ -557,6 +543,7 @@ export const MobileChatDetailScreen: React.FC<{
           <input
             type="text"
             placeholder="输入协同消息…"
+            disabled={sending}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             className="w-full min-h-[48px] px-4 text-sm bg-surface-container dark:bg-surface-container-lowest border-0 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
@@ -569,7 +556,7 @@ export const MobileChatDetailScreen: React.FC<{
           className="min-h-[48px] px-4 rounded-lg bg-primary text-on-primary font-medium text-xs flex items-center justify-center gap-1 active:opacity-90 disabled:opacity-40 tabular-nums"
         >
           <AppIcon name="send" size={18} />
-          <span>发送</span>
+          <span>{sendError ? '重试发送' : '发送'}</span>
         </button>
       </form>
 
@@ -640,6 +627,7 @@ export const MobileConversationProfileScreen: React.FC<{
   onBack: () => void;
   lang?: Language;
 }> = ({ type, id, name, onBack, lang = 'zh' }) => {
+  const [profileError, setProfileError] = useState("");
   const [files, setFiles] = useState<CollabFile[]>([]);
   const [pinnedLinks, setPinnedLinks] = useState<{ id: number; title: string; url: string }[]>([]);
   const [newLinkTitle, setNewLinkTitle] = useState('');
@@ -652,18 +640,16 @@ export const MobileConversationProfileScreen: React.FC<{
     const fetchProfile = async () => {
       setLoading(true);
       try {
-        if (type === 'channel') {
-          const [fRes, lRes] = await Promise.all([
-            listChannelFiles(id).catch(() => ({ items: [] })),
-            listPinnedLinks(id).catch(() => ({ items: [] })),
-          ]);
-          if (active) {
-            setFiles(fRes.items || []);
-            setPinnedLinks(lRes.items || []);
-          }
+        const [fRes, lRes] = await Promise.all([
+          type === 'channel' ? listChannelFiles(id) : listConversationFiles(id),
+          type === 'channel' ? listPinnedLinks(id) : Promise.resolve({items: []}),
+        ]);
+        if (active) {
+          setFiles(fRes.items || []);
+          setPinnedLinks(lRes.items || []);
         }
-      } catch {
-        /* ignore */
+      } catch (err) {
+        if (active) setProfileError(err instanceof Error ? err.message : '会话资料读取失败');
       } finally {
         if (active) setLoading(false);
       }
@@ -706,6 +692,7 @@ export const MobileConversationProfileScreen: React.FC<{
       </header>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {profileError && <p role="alert" className="text-error text-sm">{profileError}</p>}
         {/* 基本卡片 */}
         <div className="p-4 bg-surface-container-lowest dark:bg-surface-container rounded-xl border border-outline-variant/80 dark:border-outline-variant shadow-sm dark:shadow-none flex items-center gap-3">
           <div className="w-12 h-12 rounded-xl bg-surface-container-lowest dark:bg-surface-container text-primary font-medium text-lg flex items-center justify-center tabular-nums">
@@ -714,7 +701,7 @@ export const MobileConversationProfileScreen: React.FC<{
           <div className="flex-1 min-w-0">
             <h2 className="text-base font-medium truncate tabular-nums">{name}</h2>
             <p className="text-xs text-outline">
-              {type === 'channel' ? '项目公共讨论频道' : '直接私信讨论'}
+              {type === 'channel' ? '公共讨论频道' : '直接私信讨论'}
             </p>
           </div>
         </div>
@@ -766,7 +753,13 @@ export const MobileConversationProfileScreen: React.FC<{
                 leading={<AppIcon name="file" size={18} className="text-inherit" />}
                 title={file.original_name}
                 subtitle={`${(file.size_bytes / 1024).toFixed(1)} KB`}
-                onClick={() => window.open(file.download_url, '_blank')}
+                onClick={async () => {
+                  try {
+                    const url = URL.createObjectURL(await downloadCollabFile(file.id));
+                    const link = document.createElement('a'); link.href = url; link.download = file.original_name; link.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  } catch (err) {setProfileError(err instanceof Error ? err.message : '附件下载失败');}
+                }}
               />
             ))
           )}

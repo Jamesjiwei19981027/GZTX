@@ -14,6 +14,10 @@ import {
 } from '../api/personalKnowledge'
 import './PersonalKnowledgeSpace.css'
 import { ProjectKnowledgeSpace } from './ProjectKnowledgeSpace'
+import { KnowledgeSourceDialog } from './KnowledgeSourceDialog'
+import { ProjectWikiPanel } from './views/ProjectWikiPanel'
+import { ProjectAgentChat } from './ProjectAgentChat'
+import { UnscopedNotes } from './UnscopedNotes'
 import { KnowledgeDialog } from './KnowledgeDialog'
 import { AutoGrowingTextarea } from './AutoGrowingTextarea'
 import { MaterialTextInput } from './MaterialTextInput'
@@ -26,7 +30,8 @@ export type PersonalKnowledgeSpaceProps = {
   onBack?: () => void
   onOpenSource?: (entry: PersonalKnowledgeEntry) => void
   initialSpace?: 'personal' | 'project'
-  onAskKnowledge?: () => void
+  initialPageId?: number
+  onAskKnowledge?: (note?: PersonalKnowledgeEntry) => void
   onRecordProgress?: () => void
 }
 type WikiNode = Node<{ title: string; excerpt: string; tags: string[] }, 'wiki'>
@@ -51,39 +56,43 @@ const nodeTypes = { wiki: KnowledgeNode }
 
 export function PersonalKnowledgeSpace(props: PersonalKnowledgeSpaceProps) {
   const { projects, currentProject, onSelectProject, onBack } = props
+  const [wikiOpen, setWikiOpen] = useState(false)
   const valid = concreteProject(String(currentProject.id)) && projects.some(p => p.id === currentProject.id)
   return <section className="personal-knowledge" aria-label="我的知识空间">
     <header className="pk-header">
       <div className="pk-heading">{onBack && <button type="button" className="pk-back" onClick={onBack} aria-label="返回">←</button>}
         <div><h1>我的知识空间</h1><p>随手记录，让 AI 帮你整理和关联</p></div>
       </div>
-      <label className="pk-project">当前项目<select aria-label="知识空间项目" value={valid ? currentProject.id : ''} onChange={event => {
+      <label className="pk-project">当前项目<select aria-label="知识空间项目" value={valid || currentProject.id === 'all' ? currentProject.id : ''} onChange={event => {
         const project = projects.find(p => p.id === event.target.value)
         if (project) onSelectProject(project)
-      }}><option value="" disabled>请选择具体项目</option>{projects.filter(p => concreteProject(String(p.id))).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      }}><option value="" disabled>请选择具体项目</option>{projects.some(p => p.id === 'all') && <option value="all">全部项目</option>}{projects.filter(p => concreteProject(String(p.id))).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     </header>
-    {valid && props.onAskKnowledge && <button type="button" className="pk-ask" onClick={props.onAskKnowledge}>问知识助手</button>}
-    {valid ? React.createElement(KnowledgeSpaceTabs, { key: `${props.userId ?? 'authenticated'}:${currentProject.id}`, projectId: Number(currentProject.id), userId: props.userId, onOpenSource: props.onOpenSource, initialSpace: props.initialSpace, onRecordProgress: props.onRecordProgress })
-      : <div className="pk-empty"><span aria-hidden="true">◇</span><h2>先选择一个项目</h2><p>选择项目后，就能记录、整理和查找自己的知识。</p></div>}
+    {valid && props.onAskKnowledge && <button type="button" className="pk-ask" onClick={() => props.onAskKnowledge()}>问知识助手</button>}
+    {valid && <button type="button" className="pk-ask" onClick={() => setWikiOpen(true)}>项目 Wiki</button>}
+    {valid && wikiOpen && React.createElement(ProjectWikiPanel, { key: currentProject.id, projectId: Number(currentProject.id), projectName: currentProject.name, lang: "zh", onClose: () => setWikiOpen(false) })}
+    {valid ? React.createElement(KnowledgeSpaceTabs, { key: `${props.userId ?? 'authenticated'}:${currentProject.id}`, projectId: Number(currentProject.id), userId: props.userId, onAskKnowledge: props.onAskKnowledge, initialPageId: props.initialPageId, onOpenSource: props.onOpenSource, initialSpace: props.initialSpace, onRecordProgress: props.onRecordProgress })
+      : currentProject.id === 'all' && props.userId ? React.createElement(UnscopedNotes, { key: props.userId, userId: props.userId, projects }) : <p>请先选择项目。</p>}
   </section>
 }
 
-function KnowledgeSpaceTabs({ projectId, userId, onOpenSource, initialSpace = 'personal', onRecordProgress }: { projectId: number; userId?: string; onOpenSource?: (entry: PersonalKnowledgeEntry) => void; initialSpace?: 'personal' | 'project'; onRecordProgress?: () => void }) {
+function KnowledgeSpaceTabs({ projectId, userId, onAskKnowledge, initialPageId, onOpenSource, initialSpace = 'personal', onRecordProgress }: { projectId: number; userId?: string; initialPageId?: number; onAskKnowledge?: PersonalKnowledgeSpaceProps['onAskKnowledge']; onOpenSource?: (entry: PersonalKnowledgeEntry) => void; initialSpace?: 'personal' | 'project'; onRecordProgress?: () => void }) {
   const [space, setSpace] = useState<'personal' | 'project'>(initialSpace)
   const [projectVisited, setProjectVisited] = useState(initialSpace === 'project')
   const [personalVisited, setPersonalVisited] = useState(initialSpace === 'personal')
   const [reloadToken, setReloadToken] = useState(0)
+  useEffect(() => { if (initialPageId) { setProjectVisited(true); setSpace('project') } }, [initialPageId])
   return <>
     <div className="pk-space-tabs" role="tablist" aria-label="知识范围">
       <button type="button" role="tab" id="pk-personal-tab" aria-controls="pk-personal-panel" aria-selected={space === 'personal'} onClick={() => { setPersonalVisited(true); setSpace('personal') }}>我的知识</button>
       <button type="button" role="tab" id="pk-project-tab" aria-controls="pk-project-panel" aria-selected={space === 'project'} onClick={() => { setProjectVisited(true); setSpace('project') }}>项目知识</button>
     </div>
-    <div role="tabpanel" id="pk-personal-panel" aria-labelledby="pk-personal-tab" hidden={space !== 'personal'}>{personalVisited && <ScopedKnowledgeSpace active={space === 'personal'} projectId={projectId} userId={userId} onOpenSource={onOpenSource} reloadToken={reloadToken} onRecordProgress={onRecordProgress} />}</div>
-    <div role="tabpanel" id="pk-project-panel" aria-labelledby="pk-project-tab" hidden={space !== 'project'}>{projectVisited && <ProjectKnowledgeSpace active={space === 'project'} projectId={projectId} userId={userId} onSaved={() => { setReloadToken(value => value + 1); setPersonalVisited(true); setSpace('personal') }} />}</div>
+    <div role="tabpanel" id="pk-personal-panel" aria-labelledby="pk-personal-tab" hidden={space !== 'personal'}>{personalVisited && <ScopedKnowledgeSpace onAskKnowledge={onAskKnowledge} active={space === 'personal'} projectId={projectId} userId={userId} onOpenSource={onOpenSource} reloadToken={reloadToken} onRecordProgress={onRecordProgress} />}</div>
+    <div role="tabpanel" id="pk-project-panel" aria-labelledby="pk-project-tab" hidden={space !== 'project'}>{projectVisited && <ProjectKnowledgeSpace initialPageId={initialPageId} active={space === 'project'} projectId={projectId} userId={userId} onSaved={() => { setReloadToken(value => value + 1); setPersonalVisited(true); setSpace('personal') }} />}</div>
   </>
 }
 
-function ScopedKnowledgeSpace({ projectId, userId, onOpenSource, reloadToken, active, onRecordProgress }: { projectId: number; userId?: string; onOpenSource?: (entry: PersonalKnowledgeEntry) => void; reloadToken: number; active: boolean; onRecordProgress?: () => void }) {
+function ScopedKnowledgeSpace({ projectId, userId, onAskKnowledge, onOpenSource, reloadToken, active, onRecordProgress }: { projectId: number; userId?: string; initialPageId?: number; onAskKnowledge?: PersonalKnowledgeSpaceProps['onAskKnowledge']; onOpenSource?: (entry: PersonalKnowledgeEntry) => void; reloadToken: number; active: boolean; onRecordProgress?: () => void }) {
   const [entries, setEntries] = useState<PersonalKnowledgeEntry[]>([])
   const [catalogScope, setCatalogScope] = useState<{ company_id: number; project_id: number } | null>(null)
   const [links, setLinks] = useState<PersonalKnowledgeLink[]>([])
@@ -107,6 +116,12 @@ function ScopedKnowledgeSpace({ projectId, userId, onOpenSource, reloadToken, ac
   const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   const [chosenSuggestions, setChosenSuggestions] = useState<number[]>([])
   const [organizing, setOrganizing] = useState(false)
+  const [source, setSource] = useState<PersonalKnowledgeEntry | null>(null)
+  const [chat, setChat] = useState<{ note?: PersonalKnowledgeEntry } | null>(null)
+  function ask(note?: PersonalKnowledgeEntry) {
+    if (onAskKnowledge) onAskKnowledge(note)
+    else setChat({ note })
+  }
   const alive = useRef(false)
   const busy = useRef(false)
   const readVersion = useRef(0)
@@ -287,7 +302,7 @@ function ScopedKnowledgeSpace({ projectId, userId, onOpenSource, reloadToken, ac
           <ul className="pk-link-list">{links.map(link => <li key={link.id}><div><span>{entries.find(item => item.id === link.source_entry_id)?.title} → {entries.find(item => item.id === link.target_entry_id)?.title}</span><strong className="font-medium">{link.label || '未填写说明'}</strong></div><button type="button" aria-label={`编辑关联 ${link.label || '未命名关联'}`} disabled={disabled} onClick={() => editLink(link)}>编辑</button><button type="button" aria-label={`删除关联 ${link.label || '未命名关联'}`} disabled={disabled} onClick={() => void operate(() => deletePersonalKnowledgeLink(projectId, link.id), () => { setLinks(previous => previous.filter(item => item.id !== link.id)); if (editingLink === link.id) clearLink(); setNotice('关联已删除') })}>删除</button></li>)}</ul>
         </section></KnowledgeDialog>}
       </div>
-      {active && selectedId !== null && <KnowledgeDialog title={selectedId === 'new' ? '记一条' : '查看笔记'} dirty={editorDirty} onClose={() => { setSelectedId(null); setConfirmDelete(false); setError('') }}><aside className="pk-editor" aria-label="笔记编辑区">
+      {active && !source && !chat && selectedId !== null && <KnowledgeDialog title={selectedId === 'new' ? '记一条' : '查看笔记'} dirty={editorDirty} onClose={() => { setSelectedId(null); setConfirmDelete(false); setError('') }}><aside className="pk-editor" aria-label="笔记编辑区">
         {errorPanel}
         <form onSubmit={saveEntry}>
           <label>标题（可不填）<input aria-label="标题" maxLength={300} value={draft.title} disabled={pending} onChange={event => setDraft(previous => ({ ...previous, title: event.target.value }))} placeholder="不填时会从正文生成" /></label>
@@ -296,15 +311,19 @@ function ScopedKnowledgeSpace({ projectId, userId, onOpenSource, reloadToken, ac
           <details><summary>标签与更多</summary><label>标签<input aria-label="标签" value={tagsText} disabled={pending} onChange={event => setTagsText(event.target.value)} placeholder="例如：验收，接口" /></label></details>
           <div className="pk-editor-actions"><button type="submit" className="pk-primary" disabled={disabled || (!draft.title.trim() && !draft.body_text.trim())}>保存笔记</button>{selectedEntry && <button type="button" className="pk-danger" disabled={disabled} onClick={() => setConfirmDelete(true)}>删除笔记</button>}</div>
         </form>
+        {selectedEntry && <button type="button" onClick={() => ask(selectedEntry)}>带这条笔记问知识助手</button>}
         {selectedEntry && <details className="pk-source" aria-label="来源引用"><summary>查看来源</summary><p>{sourceNames[selectedEntry.source_type] ?? selectedEntry.source_type}</p>
           {selectedEntry.source_type === 'manual' ? <p>你在这个项目中写下的知识。</p> : <p>从本人资料整理，原始材料保留。</p>}
           <dl>{Object.entries(selectedEntry.source_ref ?? {}).map(([key, value]) => <div key={key}><dt>{referenceNames[key] ?? key}</dt><dd>{typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? '')}</dd></div>)}</dl>
-          {onOpenSource && selectedEntry.source_type !== 'manual' && <button type="button" onClick={() => onOpenSource(selectedEntry)}>查看原始来源</button>}
+          {selectedEntry.source_type !== 'manual' && <button type="button" onClick={() => (onOpenSource ?? setSource)(selectedEntry)}>查看原始来源</button>}
           {selectedEntry.updated_at && <small>更新于 {new Date(selectedEntry.updated_at).toLocaleString('zh-CN')}</small>}
         </details>}
         {confirmDelete && selectedEntry && <div role="alertdialog" aria-label="删除这条笔记？" className="pk-delete-confirm"><h3>删除这条笔记？</h3><p>原始材料、汇报和对话会保留。</p><button type="button" disabled={pending} onClick={() => setConfirmDelete(false)}>取消</button><button type="button" disabled={pending} className="pk-danger" onClick={removeEntry}>确认删除笔记</button></div>}
       </aside></KnowledgeDialog>}
     </div>
+    {active && !onAskKnowledge && <button type="button" className="pk-ask" onClick={() => ask()}>问知识助手</button>}
+    {active && source && <KnowledgeSourceDialog source={source} projectId={projectId} onClose={() => setSource(null)}/>}
+    {active && chat && <KnowledgeDialog title={chat.note?.title ? '知识助手 · ' + chat.note.title : '知识助手'} onClose={() => setChat(null)}><ProjectAgentChat companyId={catalogScope?.company_id} projectId={String(projectId)} userId={userId} contextNoteId={chat.note?.id}/></KnowledgeDialog>}
     {active && suggestionsOpen && <KnowledgeDialog title="AI 发现的关联" onClose={() => setSuggestionsOpen(false)}>{errorPanel}<p className="pk-help">已根据你的笔记找到这些关联，确认后加入关联图。</p><ul className="pk-ai-suggestions">{suggestions.map((item, index) => <li key={index}><label><input type="checkbox" checked={chosenSuggestions.includes(index)} onChange={event => setChosenSuggestions(previous => event.target.checked ? [...previous, index] : previous.filter(id => id !== index))} /><strong className="font-medium">{entries.find(entry => entry.id === item.source_entry_id)?.title} → {entries.find(entry => entry.id === item.target_entry_id)?.title}</strong></label><p>{item.label} · {item.reason}</p><details><summary>查看依据</summary><blockquote>{item.source_quote}</blockquote><blockquote>{item.target_quote}</blockquote></details></li>)}</ul><div className="knowledge-save-row"><button type="button" className="pk-primary" disabled={disabled || !chosenSuggestions.length} onClick={() => void operate(() => applyKnowledgeRelationships(projectId, chosenSuggestions.map(index => suggestions[index])), result => { setLinks(previous => [...previous, ...result.links]); setSuggestionsOpen(false); setNotice(`已加入 ${result.created} 条关联`); setView('graph') })}>确认关联（{chosenSuggestions.length}）</button></div></KnowledgeDialog>}
   </>
 }

@@ -1,3 +1,4 @@
+import { mockWorkspaceApi, useWorkspaceSession, invitedProject, workspaceUser } from './helpers/workspace-api'
 import { expect, test, type Page, type Route } from '@playwright/test'
 
 const ok = (route: Route, data: unknown) => route.fulfill({ json: { code: 200, data } })
@@ -178,3 +179,43 @@ test('late project summary and save responses cannot alter the next project', as
   await expect(page.getByRole('heading', { name: '总结草稿', exact: true })).toHaveCount(0)
   await expect(page.getByLabel('总结正文', { exact: true })).toHaveCount(0)
 })
+
+test('desktop global search opens protected evidence and successive Wiki pages in the same project', async ({page}) => {
+  await page.setViewportSize({width:1280,height:900});
+  await mockWorkspaceApi(page);
+  await useWorkspaceSession(page);
+  const scope = {company_id:invitedProject.company_id,project_id:invitedProject.id,owner_user_id:workspaceUser.id};
+  const pages = [11,12].map(id => ({id, title:'项目页 '+id, body_text:'完整的知识正文 '+id, source:'manual', meta:{}}));
+  const auth: Array<string|undefined> = [];
+  await page.route(url => url.pathname === '/api/v1/projects', route => route.fulfill({json:{code:200,data:{items:[invitedProject],total:1}}}));
+  await page.route('**/knowledge/search?**', route => route.fulfill({json:{code:200,data:{items:[
+    {chunk_id:1,source_id:93,source_type:'evidence_file',chunk_text:'检索到验收原件',meta:{original_name:'验收记录.txt',mime_type:'text/plain'}},
+    ...pages.map(p=>({chunk_id:p.id,source_id:p.id,source_type:'wiki_entry',chunk_text:'检索摘要 '+p.id})),
+  ]}}}));
+  await page.route('**/api/v1/projects/*/personal-knowledge',route=>route.fulfill({json:{code:200,data:{scope,entries:[],links:[]}}}));
+  await page.route('**/api/v1/projects/*/knowledge-space',route=>route.fulfill({json:{code:200,data:{scope,pages,members:[],permissions:{can_summarize:false,can_manage_grants:false}}}}));
+  await page.route('**/evidence/files/93/download',route=>{auth.push(route.request().headers().authorization);return route.fulfill({contentType:'text/plain; charset=utf-8',body:'这是文件全文'});});
+  await page.goto('/');
+  await expect(page.locator('aside').getByRole('button',{name:'知识',exact:true})).toBeVisible();
+  async function openHit(hit: string) {
+    await page.keyboard.press('Control+k');
+    await page.getByPlaceholder('搜索任务 / 项目 / 知识…').fill('检索');
+    await page.getByText(hit,{exact:true}).click();
+  }
+  await openHit('检索到验收原件');
+  const article=page.getByRole('article',{name:'知识检索来源'});
+  await expect(article.getByText('验收记录.txt',{exact:true})).toBeVisible();
+  await article.getByRole('button',{name:'预览原件'}).click();
+  await expect(page.frameLocator('iframe[title="验收记录.txt"]').locator('body')).toContainText('这是文件全文');
+  const download = page.waitForEvent('download');
+  await article.getByRole('button',{name:'下载原件'}).click();
+  expect((await download).suggestedFilename()).toBe('验收记录.txt');
+  expect(auth).toEqual(['Bearer e2e-workspace-access','Bearer e2e-workspace-access']);
+  for (const p of pages) {
+    await openHit('检索摘要 '+p.id);
+    const dialog=page.getByRole('dialog',{name:'查看项目资料'});
+    await expect(dialog).toContainText(p.body_text);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  }
+});

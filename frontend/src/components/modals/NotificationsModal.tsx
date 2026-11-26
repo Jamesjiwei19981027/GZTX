@@ -232,6 +232,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
               <p className="text-xs text-on-surface-variant mt-1 line-clamp-2">
                 {item.message}
               </p>
+              {(item.target || item.linkTaskId) && <span className="inline-block mt-2 mr-3 text-xs text-primary">去处理</span>}
               {!item.read && (
                 <span
                   role="button"

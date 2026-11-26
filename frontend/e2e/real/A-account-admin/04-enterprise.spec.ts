@@ -39,7 +39,7 @@ async function openAdmin(page: Page, tab: string) {
 test('企业管理 · 通知渠道：公司发信配置写到公司级、读得回、测试邮件真收到', async ({ page, request }) => {
   const errs = trackErrors(page);
   await openAdmin(page, '通知渠道');
-  await expect(page.getByRole('heading', { name: '通知渠道配置' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '企业通知渠道' })).toBeVisible();
 
   const host = page.getByPlaceholder('smtp.example.com');
   const user = page.getByPlaceholder('notifications@example.com');
@@ -65,7 +65,7 @@ test('企业管理 · 通知渠道：公司发信配置写到公司级、读得�
   const put = page.waitForResponse((r) => r.url().includes(`/companies/${COMPANY_ID}/smtp`) && r.request().method() === 'PUT');
   await page.getByRole('button', { name: '保存 SMTP 配置' }).click();
   expect((await put).status()).toBe(200);
-  await expect(page.getByText('企业 SMTP 邮件渠道配置已成功保存')).toBeVisible();
+  await expect(page.getByText('企业邮件配置已保存')).toBeVisible();
 
   // 4) 数据落地：公司级读到；个人级没有被写
   const co = await api(request, token, 'get', `/companies/${COMPANY_ID}/smtp`);
@@ -82,9 +82,9 @@ test('企业管理 · 通知渠道：公司发信配置写到公司级、读得�
   // 6) 发送测试邮件：mailpit 真收到，且发件人是刚保存的值（证明用的是这份公司配置）
   const since = Date.now();
   const test = page.waitForResponse((r) => r.url().includes(`/companies/${COMPANY_ID}/smtp/test`));
-  await page.getByRole('button', { name: '发送测试邮件' }).click();
+  await page.getByRole('button', { name: '保存并测试当前邮件配置' }).click();
   expect((await test).status()).toBe(200);
-  await expect(page.getByText('测试邮件已成功发出')).toBeVisible();
+  await expect(page.getByText(/已保存当前配置并发送测试邮件/)).toBeVisible();
   const mail = await waitMail(request, creds().email, { subject: /企业邮件发送测试|公司 SMTP 测试/, sinceMs: since });
   expect(mail.summary.From.Address).toBe(newFrom);
 
@@ -119,13 +119,12 @@ test('企业管理 · 通知渠道：真正发验证码的地方读的就是公�
 
 test('企业管理 · 通知渠道：推送渠道卡片是只读状态展示', async ({ page, request }) => {
   await openAdmin(page, '通知渠道');
-  await expect(page.getByText('下一期支持')).toBeVisible();
+  const status = await api(request, token, 'get', '/push/status');
+  await expect(page.getByText(status.body?.enabled ? '服务已启用' : '服务未启用', { exact: true })).toBeVisible();
   const vapid = await api(request, token, 'get', '/notifications/vapid-public-key');
   const key = vapid.data?.publicKey;
-  await expect(page.getByText(key ? '已部署 (Active)' : '待配置')).toBeVisible();
-  // 页面上 Android FCM 写“已就绪”，核对后端是否真有 FCM 配置（环境里没有则属于文案与事实不符）
-  const fcm = await api(request, token, 'get', '/notifications/status');
-  console.log('[A04] FCM 页面显示“已就绪”，后端 /notifications/status =', fcm.status, JSON.stringify(fcm.body).slice(0, 200));
+  await expect(page.getByText(key ? '已配置' : vapid.status >= 400 ? '状态未获取' : '待配置', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('已就绪', { exact: true })).toHaveCount(0);
 });
 
 test('企业管理 · AI 服务：保存写公司级、读得回；连通性测试可用', async ({ page, request }) => {
@@ -140,9 +139,9 @@ test('企业管理 · AI 服务：保存写公司级、读得回；连通性测�
 
     // 1) 先对基线（假模型）点连通性测试：应通过
     const t0 = page.waitForResponse((r) => r.url().includes(`/companies/${COMPANY_ID}/llm/test`));
-    await page.getByRole('button', { name: '连通性测试' }).click();
+    await page.getByRole('button', { name: '保存并测试当前模型配置' }).click();
     expect((await t0).status()).toBe(200);
-    await expect(page.getByText('AI 模型连通性测试通过')).toBeVisible();
+    await expect(page.getByText('已保存当前模型配置，连接测试通过')).toBeVisible();
 
     // 2) 切到 DeepSeek 并保存
     await page.getByRole('button', { name: /OpenAI 兼容/ }).first().click();
@@ -152,7 +151,7 @@ test('企业管理 · AI 服务：保存写公司级、读得回；连通性测�
     const put = page.waitForResponse((r) => r.url().includes(`/companies/${COMPANY_ID}/llm`) && r.request().method() === 'PUT');
     await page.getByRole('button', { name: '保存模型配置' }).click();
     expect((await put).status()).toBe(200);
-    await expect(page.getByText('AI 大模型接入参数已成功保存')).toBeVisible();
+    await expect(page.getByText('模型配置已保存')).toBeVisible();
     const llm = await api(request, token, 'get', `/companies/${COMPANY_ID}/llm`);
     expect(llm.data).toMatchObject({ model: 'deepseek-chat', base_url: 'https://api.deepseek.com/v1', has_api_key: true, source: 'company' });
     console.log('[A04] 页面点“DeepSeek”保存后，后端读回 provider =', llm.data.provider);

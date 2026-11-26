@@ -292,7 +292,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 }`}
               >
                 <span className="material-symbols-outlined text-[18px]">hub</span>
-                <span>{lang === 'zh' ? '通知渠道' : 'Notification Channels'}</span>
+                <span>{lang === 'zh' ? '企业通知渠道' : 'Notification Channels'}</span>
               </button>
 
               <button

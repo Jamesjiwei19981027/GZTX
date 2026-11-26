@@ -3,7 +3,8 @@ import { UserProfile, Project } from '../../../types';
 import { MobileTopBar } from '../../ui/MobileTopBar';
 import { AppIcon } from '../../ui/AppIcon';
 import { saveProgressNoteAsDraft } from '../../../api/manage';
-import { submitEvidence, getTreeNode, getProjectTree, BackendTreeNode } from '../../../api/backend';
+import { submitEvidence, getProjectTree, BackendTreeNode } from '../../../api/backend';
+import { getAuthSessionGeneration, subscribeAuthSession } from '../../../api/client';
 import { uploadEvidenceFile } from '../../../api/projectWiki';
 import { inferEvidenceKind } from '../../../utils/evidenceFiles';
 import { createPersonalKnowledgeEntry } from '../../../api/personalKnowledge';
@@ -26,8 +27,16 @@ export interface RecordProgressProps {
   onBack?: () => void;
   onSaved?: (target: RecordProgressTarget) => void;
   /** 存为汇报草稿后，点「去我的汇报查看」时跳转到我的汇报 */
-  onViewReports?: () => void;
+  onViewReports?: (projectId: string) => void;
+  onCloseGuard?: (guard: () => boolean) => void;
   isModal?: boolean;
+}
+
+type ProgressDraft = { project: string; node: string; text: string; files: UploadedFileItem[] };
+const progressDrafts = new Map<string, ProgressDraft>();
+if (typeof window !== 'undefined') {
+  let generation = getAuthSessionGeneration();
+  subscribeAuthSession(next => { if (next !== generation) progressDrafts.clear(); generation = next; });
 }
 
 const TARGET_LABELS: Record<RecordProgressTarget, string> = {
@@ -42,7 +51,11 @@ const TARGET_DESCRIPTIONS: Record<RecordProgressTarget, string> = {
   knowledge: '适合沉淀为个人工作方法、学习心得、备忘笔记与通用资料',
 };
 
-export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
+export const RecordProgressScreen: React.FC<RecordProgressProps> = props => (
+  <ProgressForm key={[props.currentUser.id, props.companyId, props.projectId, props.nodeId, props.initialTarget].join(':')} {...props} />
+);
+
+const ProgressForm: React.FC<RecordProgressProps> = ({
   projectId: propProjectId,
   companyId,
   nodeId: propNodeId,
@@ -52,18 +65,20 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
   onBack,
   onSaved,
   onViewReports,
+  onCloseGuard,
   isModal = false,
 }) => {
-  // 项目选择：若传入了则采用，否则优先第一个具体项目
+  const draftKey = [getAuthSessionGeneration(), companyId, currentUser.id, propProjectId, propNodeId, initialTarget, isModal].join(':');
+  const restored = useRef(progressDrafts.get(draftKey)).current;
   const defaultPid =
     propProjectId && propProjectId !== 'all' && Number(propProjectId) > 0
       ? propProjectId
-      : projects.find((p) => p.id !== 'all' && Number(p.id) > 0)?.id || '1';
+      : '';
 
-  const [selectedProjectId, setSelectedProjectId] = useState<string>(defaultPid);
-  const [selectedNodeId, setSelectedNodeId] = useState<string>(propNodeId || '');
-  const [text, setText] = useState('');
-  const [uploadedFiles, setUploadedFiles] = useState<UploadedFileItem[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(restored?.project ?? defaultPid);
+  const [selectedNodeId, setSelectedNodeId] = useState<string>(restored?.node ?? propNodeId ?? '');
+  const [text, setText] = useState(restored?.text || '');
+  const [uploadedFiles, setUploadedFiles] = useState<UploadedFileItem[]>(restored?.files || []);
   const [uploading, setUploading] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -80,24 +95,53 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const active = useRef(true);
+  const requests = useRef(new AbortController());
+  const saving = useRef(false);
+  const [saved, setSaved] = useState(false);
+  const dirty = !saved && Boolean(text.trim() || uploadedFiles.length || uploading);
+  useEffect(() => {
+    if (dirty) progressDrafts.set(draftKey, { project: selectedProjectId, node: selectedNodeId, text, files: uploadedFiles });
+    else progressDrafts.delete(draftKey);
+  }, [draftKey, dirty, text, selectedNodeId, selectedProjectId, uploadedFiles]);
+  const allowClose = () => {
+    if (submitting) return false;
+    if (dirty && !window.confirm('进展尚未保存，确定放弃并关闭？')) return false;
+    progressDrafts.delete(draftKey);
+    return true;
+  };
+  onCloseGuard?.(allowClose);
+  const close = () => { if (allowClose()) onBack?.(); };
+  const selectProject = (next: string) => {
+    if (next === selectedProjectId) return;
+    if ((dirty || selectedNodeId) && !window.confirm('切换项目会清除已选事项和附件，正文将保留。继续切换？')) return;
+    requests.current.abort();
+    requests.current = new AbortController();
+    setUploading(false); setSuggesting(false); setSuggestResult(null); setStep('input');
+    setError(null); setToastMessage(null); setUploadedFiles([]); setSelectedNodeId(''); setNodeList([]);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    setSelectedProjectId(next);
+  };
 
   useEffect(() => {
     active.current = true;
+    requests.current = new AbortController();
     return () => {
       active.current = false;
+      requests.current.abort();
     };
   }, []);
 
   // 加载项目的事项节点
   useEffect(() => {
     const pidNum = Number(selectedProjectId);
-    if (!pidNum || isNaN(pidNum)) return;
+    if (!(pidNum > 0)) { setNodeLoading(false); return; }
+    const signal = requests.current.signal;
     setNodeLoading(true);
 
     const flattenNodes = (nodes: BackendTreeNode[]): { id: string; name: string }[] => {
       const list: { id: string; name: string }[] = [];
       const traverse = (item: BackendTreeNode) => {
-        if (item.id != null) {
+        if (item.id != null && ['work_item', 'task', 'scope', 'milestone'].includes(item.node_type_key)) {
           list.push({ id: String(item.id), name: item.title || `事项 #${item.id}` });
         }
         if (item.children && Array.isArray(item.children)) {
@@ -108,52 +152,35 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
       return list;
     };
 
-    getProjectTree(pidNum)
+    getProjectTree(pidNum, signal)
       .then((res) => {
-        if (!active.current) return;
+        if (!active.current || signal.aborted) return;
         const flat = flattenNodes(res.nodes || []);
         setNodeList(flat);
       })
-      .catch(() => {
-        if (!active.current) return;
-        setNodeList([]);
+      .catch((err) => {
+        if (!active.current || signal.aborted) return;
+        setError(err instanceof Error ? err.message : '事项加载失败'); setNodeList([]);
       })
       .finally(() => {
-        if (active.current) setNodeLoading(false);
+        if (active.current && !signal.aborted) setNodeLoading(false);
       });
   }, [selectedProjectId]);
-
-  // 如果初始带有 nodeId 但没有在列表中，查单个节点补充名称
-  useEffect(() => {
-    if (propNodeId && !nodeList.some((n) => n.id === propNodeId)) {
-      getTreeNode(Number(propNodeId))
-        .then((res) => {
-          if (!active.current) return;
-          if (res && res.id != null) {
-            setNodeList((prev) =>
-              prev.some((n) => n.id === String(res.id))
-                ? prev
-                : [{ id: String(res.id), name: res.title || `事项 #${res.id}` }, ...prev]
-            );
-          }
-        })
-        .catch(() => {});
-    }
-  }, [propNodeId, nodeList]);
 
   // 处理文件上传
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from<File>(e.currentTarget.files || []);
-    if (!files.length || uploading || submitting) return;
+    if (!files.length || uploading || submitting || !companyId || !(Number(selectedProjectId) > 0)) return;
+    const signal = requests.current.signal;
 
     setUploading(true);
     setError(null);
     try {
-      const pid = selectedProjectId || '1';
+      const pid = Number(selectedProjectId);
       for (const file of files) {
         if (!active.current) return;
-        const res = await uploadEvidenceFile(file, companyId, pid);
-        if (!active.current) return;
+        const res = await uploadEvidenceFile(file, companyId, pid, signal);
+        if (!active.current || signal.aborted) return;
         const sizeStr =
           file.size > 1024 * 1024
             ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
@@ -166,9 +193,9 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
       setToastMessage('文件上传成功');
       setTimeout(() => setToastMessage(null), 2000);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : '文件上传失败，请重试');
+      if (!signal.aborted) setError(err instanceof Error ? err.message : '文件上传失败，请重试');
     } finally {
-      if (active.current) {
+      if (active.current && !signal.aborted) {
         setUploading(false);
         if (fileInputRef.current) fileInputRef.current.value = '';
       }
@@ -187,6 +214,7 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
     }
     setError(null);
     setSuggesting(true);
+    const signal = requests.current.signal;
 
     try {
       const pidNum = Number(selectedProjectId) || null;
@@ -196,15 +224,15 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
         has_attachments: uploadedFiles.length > 0,
         project_id: pidNum,
         node_id: nidNum,
-      });
+      }, signal);
 
-      if (!active.current) return;
+      if (!active.current || signal.aborted) return;
       const resolved = resolveSuggestedTarget(res, initialTarget);
       setSuggestResult(resolved);
       setChosenTarget(resolved.target);
       setStep('confirm');
     } catch (err) {
-      if (!active.current) return;
+      if (!active.current || signal.aborted) return;
       // 接口调用异常时兜底使用汇报草稿
       const fallbackTarget: RecordProgressTarget = initialTarget || 'report_draft';
       setSuggestResult({
@@ -215,19 +243,21 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
       setChosenTarget(fallbackTarget);
       setStep('confirm');
     } finally {
-      if (active.current) setSuggesting(false);
+      if (active.current && !signal.aborted) setSuggesting(false);
     }
   };
 
   // 确认保存
   const handleConfirmSave = async () => {
-    if (submitting) return;
+    if (saving.current || saved || submitting) return;
+    saving.current = true;
     setError(null);
     setSubmitting(true);
 
     try {
-      const pidNum = Number(selectedProjectId) || 1;
-      const cidNum = companyId || 1;
+      const pidNum = Number(selectedProjectId);
+      if (!(pidNum > 0) || !companyId) throw new Error('请选择有效的公司与项目');
+      const cidNum = companyId;
 
       const message = await saveRecordProgress(
         chosenTarget,
@@ -245,6 +275,8 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
           createKnowledgeEntry: (pid, body) => createPersonalKnowledgeEntry(pid, body),
         },
       );
+      if (!active.current) return;
+      setSaved(true); progressDrafts.delete(draftKey);
       setToastMessage(message);
       const saved = chosenTarget;
       if (saved === 'report_draft') {
@@ -261,7 +293,7 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
     } catch (err) {
       if (!active.current) return;
       setError(err instanceof Error ? err.message : '保存失败，请稍后重试');
-      setSubmitting(false);
+      saving.current = false; setSubmitting(false);
     }
   };
 
@@ -276,7 +308,7 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
         <MobileTopBar
           title="记录进展"
           showBack={Boolean(onBack)}
-          onBack={onBack}
+          onBack={close}
           backLabel="返回"
         />
       )}
@@ -287,7 +319,7 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
           {onBack && (
             <button
               type="button"
-              onClick={onBack}
+              onClick={close}
               aria-label="关闭"
               className="p-1 rounded-lg hover:bg-surface-container dark:hover:bg-surface-container-lowest text-on-surface-variant"
             >
@@ -324,7 +356,7 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
                 className="min-h-11 px-4 rounded-lg bg-[#2f7d4f] text-on-primary text-sm font-medium tabular-nums"
                 onClick={() => {
                   onSaved?.('report_draft');
-                  if (onViewReports) onViewReports();
+                  if (onViewReports) onViewReports(selectedProjectId);
                   else onBack?.();
                 }}
               >
@@ -346,10 +378,11 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
           </div>
         )}
 
+        {!saved && <>
         {/* 关联项目与事项 */}
         <div className="bg-surface-container-lowest dark:bg-surface-container rounded-xl p-4 shadow-sm dark:shadow-none border border-outline-variant dark:border-outline-variant space-y-3">
           <div className="text-xs font-medium text-on-surface-variant dark:text-outline tabular-nums">
-            上下文归属（可选）
+            项目与关联事项
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -362,14 +395,11 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
                 <select
                   aria-label="选择所属项目"
                   value={selectedProjectId}
-                  onChange={(e) => {
-                    // 重选同一项目不会触发重新加载事项，因此只有项目真正变化时才清空
-                    if (e.target.value === selectedProjectId) return;
-                    setSelectedProjectId(e.target.value); setSelectedNodeId(''); setNodeList([]);
-                  }}
-                  disabled={submitting || suggesting}
+                  onChange={e => selectProject(e.target.value)}
+                  disabled={submitting}
                   className="w-full text-sm rounded-lg border border-outline-variant dark:border-outline-variant bg-surface dark:bg-surface-container-lowest px-3 py-2 text-on-surface dark:text-on-surface outline-hidden"
                 >
+                  <option value="">请选择项目</option>
                   {projects
                     .filter((p) => p.id !== 'all')
                     .map((p) => (
@@ -435,7 +465,7 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
             </span>
             <button
               type="button"
-              disabled={uploading || submitting || suggesting}
+              disabled={!companyId || !Number(selectedProjectId) || uploading || submitting || suggesting}
               onClick={() => fileInputRef.current?.click()}
               className="text-xs text-primary hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-40"
             >
@@ -550,7 +580,7 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
             <button
               type="button"
               data-testid="next-step-button"
-              disabled={!text.trim() || uploading || suggesting}
+              disabled={!companyId || !Number(selectedProjectId) || !text.trim() || uploading || suggesting}
               onClick={() => void handleNextStep()}
               className="w-full py-4 px-4 rounded-lg bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-[#004ca8] active:scale-[0.99] transition-ink-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer tabular-nums"
             >
@@ -576,7 +606,7 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
               <button
                 type="button"
                 data-testid="confirm-save-button"
-                disabled={submitting}
+                disabled={submitting || uploading || (chosenTarget === 'evidence' && (nodeLoading || !nodeList.some(node => node.id === selectedNodeId)))}
                 onClick={() => void handleConfirmSave()}
                 className="flex-1 py-4 px-4 rounded-lg bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-[#004ca8] active:scale-[0.99] transition-ink-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer tabular-nums"
               >
@@ -592,6 +622,7 @@ export const RecordProgressScreen: React.FC<RecordProgressProps> = ({
             </div>
           )}
         </div>
+        </>}
       </div>
     </div>
   );

@@ -1,3 +1,7 @@
+import { EvidenceOriginal } from './components/EvidenceOriginals';
+import { useProjectTaskList } from './utils/projectTasks';
+import { MobileProjectOverviewScreen } from './mobile/features/projects/MobileProjectScreens';
+import { ProjectSettingsModal } from './components/ProjectSettingsModal';
 /**
  * Web 主壳：对接后端（任务/人轴/消息/通知/团队/收件箱/报表）。
  */
@@ -23,7 +27,7 @@ import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { TaskWorkspaceToolbar } from './components/TaskWorkspaceToolbar';
 import { pickActiveCompany } from './utils/activeCompany';
-import { summarizeBatchReschedule } from './utils/batchReschedule';
+import { batchOutcome, summarizeBatchReschedule } from './utils/batchReschedule';
 import { filterTaskWorkspace, type TaskWorkspaceScope } from './utils/taskWorkspace';
 import { PhoneVerificationReminder } from './components/PhoneVerificationReminder';
 import { MobileAppShell } from './mobile/MobileAppShell';
@@ -34,11 +38,14 @@ import { QuickAddModal } from './components/modals/QuickAddModal';
 import { WorkspaceSetupModal, WorkspaceSetupMode } from './components/modals/WorkspaceSetupModal';
 import { handleBootRefreshFailure, getInviteNotice } from './utils/bootSync';
 import { GlobalSearchModal } from './components/modals/GlobalSearchModal';
+import { resolveNotificationScope } from './utils/notificationText';
+import { NotificationObjectDialog } from './components/NotificationObjectDialog';
+import { getTask } from './api/backend';
 import { TaskDetailDrawer } from './components/modals/TaskDetailDrawer';
 import { NotificationsModal } from './components/modals/NotificationsModal';
 import { LoginGate } from './components/LoginGate';
 import { VerifyGate } from './components/VerifyGate';
-import { ApiError, getToken, sendPresenceKeepalive } from './api/client';
+import { ApiError, getToken, sendPresenceKeepalive, getAuthSessionGeneration, subscribeAuthSession } from './api/client';
 import {
   DEFAULT_REGISTRATION_CONFIG,
   fetchMe,
@@ -143,8 +150,8 @@ const ViewLoadingFallback: React.FC = () => (
 
 const ALL_PROJECT_ITEM: Project = {
   id: 'all',
-  name: '全盘研发概览',
-  description: '跨项目总览（任务来自个人任务 API；人轴需选具体项目）',
+  name: '全部项目',
+  description: '查看我的跨项目待办与进展',
   color: '#1d4e9e',
   active: true,
 };
@@ -200,6 +207,20 @@ function useIsMobileViewport(): boolean {
 }
 
 export default function App() {
+  const [workspaceKey, setWorkspaceKey] = useState(getAuthSessionGeneration);
+  const previous = useRef({ generation: workspaceKey, signedIn: !!getToken() });
+  React.useLayoutEffect(() => subscribeAuthSession(generation => {
+    if (generation === previous.current.generation) return;
+    if (previous.current.signedIn) {
+      writeDeepLink({ view: 'dashboard', projectId: 'all', companyId: 'all' });
+      setWorkspaceKey(generation);
+    }
+    previous.current = { generation, signedIn: !!getToken() };
+  }), []);
+  return React.createElement(Workspace, { key: workspaceKey });
+}
+
+function Workspace() {
   const isMobileView = useIsMobileViewport();
   const toast = useToast();
   const [authed, setAuthed] = useState(() => !!getToken());
@@ -217,6 +238,17 @@ export default function App() {
   // 受邀注册/接受邀请后，手机端要落到被邀请项目（桌面端走 switchView('team')）
   const [inviteLandingProjectId, setInviteLandingProjectId] = useState<string | null>(null);
   const [workspaceModal, setWorkspaceModal] = useState<WorkspaceSetupMode | null>(null);
+  const [inviteTeamProject, setInviteTeamProject] = useState<string>();
+  const [showProjectSettings, setShowProjectSettings] = useState(false);
+  const [knowledgeExcerpt, setKnowledgeExcerpt] = useState<{ projectId: string; text: string; file?: {file_id: number; original_name: string; download_url?: string; mime_type?: string} }>();
+  const [knowledgePage, setKnowledgePage] = useState<number>();
+  const [memberRevision, setMemberRevision] = useState(0);
+  useEffect(() => {
+    const changed = () => setMemberRevision(value => value + 1);
+    window.addEventListener('project-members-changed', changed);
+    return () => window.removeEventListener('project-members-changed', changed);
+  }, []);
+  useEffect(() => subscribeAuthSession(() => setAuthed(!!getToken())), []);
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [phoneGateOpen, setPhoneGateOpen] = useState(false);
@@ -238,7 +270,9 @@ export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [companyId, setCompanyId] = useState<number | null>(null);
   /** 刚接受另一家公司的项目邀请后，刷新时要停留在该公司身份 */
-  const preferredCompanyIdRef = useRef<number | null>(null);
+  const preferredCompanyIdRef = useRef<number | null>(Number(readDeepLink().companyId) || null);
+  const desiredProjectId = useRef(readDeepLink().projectId);
+  const bootRequest = useRef(0);
   const [isCompanyAdmin, setIsCompanyAdmin] = useState(false);
   const [currentProject, setCurrentProject] = useState<Project>(ALL_PROJECT_ITEM);
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -254,7 +288,10 @@ export default function App() {
   const [activeView, setActiveView] = useState<ViewMode>(
     () => readDeepLink().view ?? 'dashboard',
   );
+  useEffect(() => { setShowProjectSettings(false); }, [currentProject.id]);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [notificationObject,setNotificationObject] = useState<import("./utils/notificationText").NotificationTarget | null>(null);
+  const [axisTarget, setAxisTarget] = useState<{projectId: string; nodeId: string} | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [taskWorkspaceScope, setTaskWorkspaceScope] = useState<TaskWorkspaceScope>('all');
   const [trashReturnView, setTrashReturnView] = useState<'tasks' | 'kanban'>('kanban');
@@ -278,26 +315,29 @@ export default function App() {
 
   /** 视图切换统一入口：附带轻遥测（view.{viewName}） */
   const switchView = useCallback((view: ViewMode) => {
+    if (view !== 'team') setInviteTeamProject(undefined);
     setActiveView(view);
     track(`view.${view}`);
   }, []);
 
   // 视图 / 任务抽屉状态同步进地址栏（视图 replace、任务详情 push）
   useEffect(() => {
-    writeDeepLink({ view: activeView, taskId: selectedTask?.id }, Boolean(selectedTask));
-  }, [activeView, selectedTask]);
+    writeDeepLink({ view: activeView, taskId: selectedTask?.id ?? pendingTaskId ?? undefined, projectId: desiredProjectId.current ?? currentProject.id, companyId: String(companyId ?? preferredCompanyIdRef.current ?? "all") }, Boolean(selectedTask));
+  }, [activeView, selectedTask, currentProject.id, companyId, pendingTaskId]);
 
-  // 浏览器前进/后退：从地址栏回读视图与任务
+  // 桌面从浏览器历史还原工作区；手机历史由 MobileNavigationProvider 消费。
   useEffect(() => {
+    if (isMobileView) return;
     const onPopState = () => {
-      const { view, taskId } = readDeepLink();
+      const { view, taskId, projectId } = readDeepLink();
+      setCurrentProject(projects.find(project => project.id === projectId) ?? ALL_PROJECT_ITEM);
       setActiveView(view ?? 'dashboard');
       setPendingTaskId(taskId ?? null);
       if (!taskId) setSelectedTask(null);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [projects, isMobileView]);
 
   // `?taskId=` 需要等任务列表载入后才能解析
   useEffect(() => {
@@ -313,6 +353,9 @@ export default function App() {
   }, [pendingTaskId, tasks]);
 
   const refreshFromBackend = useCallback(async (): Promise<boolean> => {
+    const request = ++bootRequest.current;
+    const session = getAuthSessionGeneration();
+    const current = () => request === bootRequest.current && session === getAuthSessionGeneration();
     setLoadingBoot(true);
     setBootError(null);
     try {
@@ -326,22 +369,24 @@ export default function App() {
         getUiPrefs().catch(() => null),
       ]);
       // 角色来自企业成员关系：超级管理员才能看到电脑端“企业管理”和手机端的电脑端操作提示
+      if (!current()) return false;
       const activeCompany = pickActiveCompany(companies.items, preferredCompanyIdRef.current);
       setUser({ ...mapUser(me), role: activeCompany?.my_membership?.is_super_admin ? '管理员' : '成员' });
       const notifyPref = me.notify_pref || {};
       const channels = (notifyPref.channels || {}) as Record<string, Record<string, unknown>>;
       const quietHours = (notifyPref.quiet_hours || {}) as Record<string, unknown>;
+      const accountSettings = loadSettings(String(me.id));
       setSettings((prev) => ({
-        ...prev,
+        ...prev, taskDefaults: accountSettings.taskDefaults,
         notifications: {
-          ...prev.notifications,
-          email: typeof channels.email?.enabled === 'boolean' ? Boolean(channels.email.enabled) : prev.notifications.email,
-          push: typeof channels.push?.enabled === 'boolean' ? Boolean(channels.push.enabled) : prev.notifications.push,
-          desktop: typeof channels.desktop?.enabled === 'boolean' ? Boolean(channels.desktop.enabled) : prev.notifications.desktop,
-          wechat: typeof channels.wechat?.enabled === 'boolean' ? Boolean(channels.wechat.enabled) : prev.notifications.wechat,
-          quietHoursStart: typeof quietHours.start === 'string' ? quietHours.start : prev.notifications.quietHoursStart,
-          quietHoursEnd: typeof quietHours.end === 'string' ? quietHours.end : prev.notifications.quietHoursEnd,
-          weekendMute: typeof notifyPref.weekend_mute === 'boolean' ? Boolean(notifyPref.weekend_mute) : prev.notifications.weekendMute,
+          ...accountSettings.notifications,
+          email: typeof channels.email?.enabled === 'boolean' ? Boolean(channels.email.enabled) : accountSettings.notifications.email,
+          push: typeof channels.push?.enabled === 'boolean' ? Boolean(channels.push.enabled) : accountSettings.notifications.push,
+          desktop: typeof channels.desktop?.enabled === 'boolean' ? Boolean(channels.desktop.enabled) : accountSettings.notifications.desktop,
+          wechat: typeof channels.wechat?.enabled === 'boolean' ? Boolean(channels.wechat.enabled) : accountSettings.notifications.wechat,
+          quietHoursStart: typeof quietHours.start === 'string' ? quietHours.start : accountSettings.notifications.quietHoursStart,
+          quietHoursEnd: typeof quietHours.end === 'string' ? quietHours.end : accountSettings.notifications.quietHoursEnd,
+          weekendMute: typeof notifyPref.weekend_mute === 'boolean' ? Boolean(notifyPref.weekend_mute) : accountSettings.notifications.weekendMute,
         },
       }));
       const cid = activeCompany?.id ?? null;
@@ -352,7 +397,11 @@ export default function App() {
         const projPage = await listProjects(cid);
         mappedProjects = (projPage.items || []).map(mapProject);
       }
+      if (!current()) return false;
+      const targetId = desiredProjectId.current;
+      desiredProjectId.current = undefined;
       setProjects(mappedProjects);
+      setCurrentProject(previous => mappedProjects.find(project => project.id === (targetId ?? previous.id)) ?? ALL_PROJECT_ITEM);
       // 单页 200 会静默截断（老账号任务过千时看板/日历直接缺数据），
       // 首页已随首屏并发取回，这里只续拉后续页
       const collected: import('./api/backend').BackendTask[] = [
@@ -368,6 +417,7 @@ export default function App() {
           if (items.length < TASK_PAGE_SIZE || collected.length >= total) break;
         }
       }
+      if (!current()) return false;
       setTasks(collected.map((t) => mapTask(t)));
       setTaskTruncated(
         total > collected.length ? { loaded: collected.length, total } : null,
@@ -412,6 +462,7 @@ export default function App() {
       setPrefsHydrated(true);
       return true;
     } catch (e) {
+      if (!current()) return false;
       const failure = handleBootRefreshFailure<Task, Activity>(e instanceof Error ? e.message : '加载失败');
       setBootError(failure.bootError);
       // 项目列表是导航依据，清空会让用户误以为项目被删了。保留上一次成功拿到的真实项目列表（首次加载失败时它本来就是空数组）。
@@ -421,7 +472,7 @@ export default function App() {
       setActivities(failure.activities);
       return false;
     } finally {
-      setLoadingBoot(false);
+      if (current()) setLoadingBoot(false);
     }
   }, []);
 
@@ -548,7 +599,7 @@ export default function App() {
           );
           return;
         }
-        clearInviteToken();
+        if (e instanceof ApiError && [404, 410].includes(e.status)) clearInviteToken();
         setInviteRefreshFailed(false);
         setInviteNotice(message || (settings.language === 'zh' ? '邀请无效或已过期' : 'Invitation is invalid or expired'));
       }
@@ -580,13 +631,14 @@ export default function App() {
           name: payload.name,
           slug: payload.slug || payload.name,
         });
+        preferredCompanyIdRef.current = created.id;
         setCompanyId(created.id);
         setWorkspaceModal(null);
         await refreshFromBackend();
         toast.success(
           created.status === 'pending_license'
             ? settings.language === 'zh'
-              ? '公司已创建。创建项目前需要有效 License。'
+              ? '公司已创建。可以在新建项目时导入企业许可。'
               : 'Company created. A valid license is required before creating projects.'
             : settings.language === 'zh'
               ? '公司已创建'
@@ -631,6 +683,7 @@ export default function App() {
         const mapped = mapProject(created);
         setProjects((prev) => [mapped, ...prev.filter((p) => p.id !== mapped.id)]);
         setCurrentProject(mapped);
+        switchView('dashboard');
         setWorkspaceModal(null);
         toast.success(settings.language === 'zh' ? '项目已创建' : 'Project created');
       } catch (e) {
@@ -643,6 +696,7 @@ export default function App() {
   );
 
   useEffect(() => {
+    setActivities([]);
     const pid =
       currentProject.id !== 'all' && Number(currentProject.id) > 0
         ? Number(currentProject.id)
@@ -713,7 +767,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [currentProject.id]);
+  }, [currentProject.id, memberRevision]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -738,9 +792,15 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  type UiSnapshot = Pick<AppSettings, 'language' | 'accentColor' | 'themeMode' | 'taskDefaults'>;
+  const confirmedUi = useRef<UiSnapshot | null>(null);
+  const confirmedNotify = useRef<AppSettings['notifications'] | null>(null);
   const lastUiPrefsKey = useRef<string>('');
+  const lastNotifyKey = useRef<string>('');
+  const uiRevision = useRef(0);
+  const notifyRevision = useRef(0);
   useEffect(() => {
-    saveSettings(settings);
+    saveSettings(settings, prefsHydrated && user.id ? String(user.id) : undefined);
     const root = document.documentElement;
     if (settings.themeMode === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
@@ -756,10 +816,28 @@ export default function App() {
         task_default_category_id: categories.find((item) => item.name === settings.taskDefaults.category)?.id,
       };
       const uiKey = JSON.stringify(uiPayload);
+      const snapshot = { language: settings.language, themeMode: settings.themeMode, accentColor: settings.accentColor, taskDefaults: settings.taskDefaults };
+      if (!confirmedUi.current) { confirmedUi.current = snapshot; lastUiPrefsKey.current = uiKey; return; }
       // 界面偏好没变就不写（切通知开关不应触发 ui-prefs 写入）
       if (lastUiPrefsKey.current !== uiKey) {
         lastUiPrefsKey.current = uiKey;
-        void enqueuePrefWrite(() => putUiPrefs(uiPayload)).catch(() => undefined);
+        const generation = getAuthSessionGeneration();
+        const revision = ++uiRevision.current;
+        void enqueuePrefWrite(async () => {
+          if (generation !== getAuthSessionGeneration()) return;
+          await putUiPrefs(uiPayload);
+          if (generation === getAuthSessionGeneration()) confirmedUi.current = snapshot;
+        }).catch(() => {
+          if (generation !== getAuthSessionGeneration() || uiRevision.current !== revision) return;
+          const prior = confirmedUi.current;
+          if (prior) {
+            lastUiPrefsKey.current = JSON.stringify({ ...uiPayload, language: prior.language, accent: prior.accentColor,
+              theme_mode: prior.themeMode, task_default_priority: uiPriorityToApi(prior.taskDefaults.priority),
+              task_default_category_id: categories.find(item => item.name === prior.taskDefaults.category)?.id });
+            setSettings(prev => ({ ...prev, ...prior }));
+          }
+          toast.error('界面偏好保存失败，已恢复上次保存的设置');
+        });
       }
     }
   }, [settings, authed, prefsHydrated, categories]);
@@ -767,7 +845,15 @@ export default function App() {
   useEffect(() => {
     if (!(authed && prefsHydrated)) return;
     const n = settings.notifications;
-    void enqueuePrefWrite(() => updateMe({
+    const key = JSON.stringify(n);
+    if (!confirmedNotify.current) { confirmedNotify.current = n; lastNotifyKey.current = key; return; }
+    if (key === lastNotifyKey.current) return;
+    lastNotifyKey.current = key;
+    const revision = ++notifyRevision.current;
+    const generation = getAuthSessionGeneration();
+    void enqueuePrefWrite(async () => {
+      if (generation !== getAuthSessionGeneration()) return;
+      await updateMe({
       notify_pref: {
         channels: {
           email: { enabled: n.email },
@@ -778,7 +864,17 @@ export default function App() {
         quiet_hours: { start: n.quietHoursStart, end: n.quietHoursEnd },
         weekend_mute: n.weekendMute,
       },
-    })).catch(() => undefined);
+      });
+      if (generation === getAuthSessionGeneration()) confirmedNotify.current = n;
+    }).catch(() => {
+      if (generation !== getAuthSessionGeneration() || notifyRevision.current !== revision) return;
+      const prior = confirmedNotify.current;
+      if (prior) {
+        lastNotifyKey.current = JSON.stringify(prior);
+        setSettings(prev => ({ ...prev, notifications: prior }));
+      }
+      toast.error('个人通知偏好保存失败，已恢复上次保存的设置');
+    });
   }, [authed, prefsHydrated, settings.notifications]);
 
   const displayProjects = useMemo(
@@ -786,12 +882,15 @@ export default function App() {
     [projects],
   );
 
+  const desktopTaskProject = !isMobileView && ['tasks', 'kanban', 'calendar'].includes(activeView) && currentProject.id !== 'all'
+    ? currentProject.id : '';
+  const desktopProjectList = useProjectTaskList(desktopTaskProject, tasks);
+  const workspaceTasks = desktopTaskProject ? desktopProjectList.tasks ?? [] : tasks;
   const filteredTasks = useMemo(() => {
-    return tasks.filter((t) => {
+    return workspaceTasks.filter((t) => {
       const matchesProject =
         currentProject.id === 'all' ||
-        t.projectId === currentProject.id ||
-        !t.projectId;
+        t.projectId === currentProject.id;
       const query = searchQuery.trim().toLowerCase();
       const matchesSearch =
         !query ||
@@ -800,7 +899,7 @@ export default function App() {
         (t.tag && t.tag.toLowerCase().includes(query));
       return matchesProject && matchesSearch;
     });
-  }, [tasks, currentProject, searchQuery]);
+  }, [workspaceTasks, currentProject, searchQuery]);
 
   const addActivity = (
     type: 'completed' | 'updated' | 'collaborator' | 'created',
@@ -835,15 +934,14 @@ export default function App() {
   /** 返回是否创建成功，供 QuickAddModal 决定是否清空并关闭（NewTaskModal 忽略返回值） */
   const handleCreateTask = async (taskData: Omit<Task, 'id'>): Promise<boolean> => {
     try {
-      let tagIds = taskData.tagIds || [];
-      if (taskData.tag?.trim()) {
-        const existing = tags.find((item) => item.name === taskData.tag?.trim());
-        if (existing) tagIds = [existing.id];
-        else {
-          const createdTag = await createTag(taskData.tag.trim());
-          tagIds = [createdTag.id];
-          setTags((prev) => [...prev, createdTag]);
-        }
+      const tagIds = [...(taskData.tagIds || [])];
+      for (const name of new Set(taskData.tagNames ?? (taskData.tag ? [taskData.tag] : []))) {
+        const label = name.trim();
+        if (!label) continue;
+        const existing = tags.find(item => item.name === label);
+        const tag = existing ?? await createTag(label);
+        if (!existing) setTags(prev => [...prev.filter(item => item.id !== tag.id), tag]);
+        if (!tagIds.includes(tag.id)) tagIds.push(tag.id);
       }
       const projectId = Number(taskData.projectId);
       const category = categories.find((item) => item.name === taskData.category);
@@ -858,6 +956,8 @@ export default function App() {
         company_id: companyId,
         project_id: Number.isFinite(projectId) && projectId > 0 ? projectId : null,
         origin: Number.isFinite(projectId) && projectId > 0 ? 'project_link' : 'personal',
+        linked_readonly: false,
+        reminders: taskData.reminders,
         source_channel: taskData.sourceChannel,
         source_title: taskData.sourceTitle,
         source_url: taskData.sourceUrl,
@@ -875,7 +975,8 @@ export default function App() {
       if (taskData.attachments?.length && Number.isFinite(created.id)) {
         for (const file of taskData.attachments) {
           try {
-            await uploadTaskAttachment(created.id, file);
+            const attachment = await uploadTaskAttachment(created.id, file);
+            mapped.savedAttachments = [...(mapped.savedAttachments || []), attachment];
           } catch {
             attachmentFailures.push(file.name);
           }
@@ -898,13 +999,16 @@ export default function App() {
 
   const handleUpdateTask = async (updatedTask: Task) => {
     const id = Number(updatedTask.id);
-    if (!Number.isFinite(id)) return false;
+    if (!Number.isFinite(id) || updatedTask.readonlyProjection) return false;
     try {
-      await updateTask(id, {
+      const previous = tasks.find(t => t.id === updatedTask.id);
+      const completing = updatedTask.status === 'Done' && previous?.status !== 'Done';
+      let response = await updateTask(id, {
         title: updatedTask.title,
         description: updatedTask.description,
         priority: uiPriorityToApi(updatedTask.priority),
-        status: uiStatusToApi(updatedTask.status),
+        status: completing ? undefined : uiStatusToApi(updatedTask.status),
+        reminders: updatedTask.reminders,
         category_id: updatedTask.categoryId,
         tag_ids: updatedTask.tagIds,
         due_date: toApiDueDate(updatedTask.dueDate, updatedTask.dueTime) || null,
@@ -924,9 +1028,13 @@ export default function App() {
           completed: st.completed,
         })),
       });
-      setTasks((prev) => prev.map((t) => (t.id === updatedTask.id ? updatedTask : t)));
+      if (completing) {
+        const completed = await completeTask(id);
+        handleNextInstance(completed.next_instance);
+        response = completed;
+      }
+      applyTaskFromBackend(response);
       addActivity('updated', '任务已更新:', updatedTask.title);
-      setSelectedTask(updatedTask);
       return true;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '更新失败');
@@ -948,7 +1056,8 @@ export default function App() {
 
   const handleDeleteTask = async (taskId: string) => {
     const id = Number(taskId);
-    const taskToDelete = tasks.find((t) => t.id === taskId);
+    const taskToDelete = workspaceTasks.find(t => t.id === taskId) ?? selectedTask;
+    if (taskToDelete?.readonlyProjection) return;
     try {
       if (Number.isFinite(id)) await deleteTask(id);
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
@@ -990,7 +1099,7 @@ export default function App() {
     const taskId = typeof taskOrId === 'string' ? taskOrId : taskOrId.id;
     const id = Number(taskId);
     const task = tasks.find((t) => t.id === taskId);
-    if (!task || !Number.isFinite(id)) return;
+    if (!task || task.readonlyProjection || !Number.isFinite(id)) return;
     try {
       const wasDone = task.status === 'Done';
       const updated = wasDone ? await uncompleteTask(id) : await completeTask(id);
@@ -1008,7 +1117,7 @@ export default function App() {
 
   const handleUpdateTaskStatus = async (taskId: string, newStatus: Status) => {
     const id = Number(taskId);
-    if (!Number.isFinite(id)) return;
+    if (!Number.isFinite(id) || tasks.find(t => t.id === taskId)?.readonlyProjection) return;
     try {
       const updated =
         newStatus === 'Done'
@@ -1027,7 +1136,7 @@ export default function App() {
 
   const handleMoveTask = async (task: Task, dueDate: string) => {
     const id = Number(task.id);
-    if (!Number.isFinite(id)) return;
+    if (!Number.isFinite(id) || task.readonlyProjection) return;
     try {
       const updated = await updateTask(id, { due_date: toApiDueDate(dueDate, task.dueTime) });
       setTasks((prev) => prev.map((item) => (item.id === task.id ? mapTask(updated) : item)));
@@ -1038,13 +1147,15 @@ export default function App() {
 
   /** 批量顺延：成功后本地更新这些任务的 dueDate（保留原时刻） */
   const handleBatchReschedule = async (taskIds: string[], dueDate: string) => {
+    taskIds = taskIds.filter(id => !tasks.find(task => task.id === id)?.readonlyProjection);
     const ids = taskIds.map((v) => Number(v)).filter((v) => Number.isFinite(v));
     if (!ids.length) return;
     try {
       const res = await batchRescheduleTasks(ids, dueDate);
-      const { applied, skippedCount, message } = summarizeBatchReschedule(taskIds, res, dueDate);
+      const { applied, skippedCount, message, unknown } = summarizeBatchReschedule(taskIds, res, dueDate);
       const idSet = new Set(applied);
       setTasks((prev) => prev.map((t) => (idSet.has(t.id) ? { ...t, dueDate } : t)));
+      if (unknown) await refreshFromBackend();
       if (skippedCount > 0) toast.info(message);
       else toast.success(message);
     } catch (e) {
@@ -1053,36 +1164,40 @@ export default function App() {
   };
 
   const handleBatchComplete = async (taskIds: string[]) => {
+    taskIds = taskIds.filter(id => !tasks.find(task => task.id === id)?.readonlyProjection);
     const ids = taskIds.map((v) => Number(v)).filter((v) => Number.isFinite(v));
     if (!ids.length) return;
     try {
       const res = await batchCompleteTasks(ids);
-      const skipped = new Set(((res as { skipped_task_ids?: number[] })?.skipped_task_ids ?? []).map(String));
-      const idSet = new Set(taskIds.filter((id) => !skipped.has(id)));
-      setTasks((prev) =>
-        prev.map((t) => (idSet.has(t.id) ? { ...t, status: 'Done' as Status, progress: 100 } : t)),
-      );
-      track('task.complete', { batch: ids.length });
-      if (skipped.size > 0) toast.info(`已完成 ${ids.length - skipped.size} 个任务，${skipped.size} 条只读任务未完成`);
-      else toast.success(`已完成 ${ids.length} 个任务`);
+      const outcome = batchOutcome(taskIds, res, res.completed_count ?? res.updated_count);
+      const idSet = new Set(outcome.applied);
+      setTasks(prev => prev.map(t => idSet.has(t.id) ? { ...t, status: 'Done', progress: 100 } : t));
+      if (outcome.unknown) await refreshFromBackend();
+      track('task.complete', { batch: outcome.count });
+      if (outcome.skippedCount) toast.info(`已完成 ${outcome.count} 个，跳过 ${outcome.skippedCount} 个（${outcome.reason}）`);
+      else toast.success(`已完成 ${outcome.count} 个任务`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '批量完成失败');
     }
   };
 
   const handleBatchDelete = async (taskIds: string[]) => {
+    taskIds = taskIds.filter(id => !tasks.find(task => task.id === id)?.readonlyProjection);
     const ids = taskIds.map((v) => Number(v)).filter((v) => Number.isFinite(v));
     if (!ids.length) return;
     try {
-      await batchDeleteTasks(ids);
-      const idSet = new Set(taskIds);
-      setTasks((prev) => prev.filter((t) => !idSet.has(t.id)));
-      toast.action(`已删除 ${ids.length} 个任务，可撤销或到回收站恢复`, {
-        label: '撤销',
-        onAction: async () => {
-          for (const id of ids) await restoreTaskToList(id);
+      const result = await batchDeleteTasks(ids);
+      const outcome = batchOutcome(taskIds, result, result.deleted_count);
+      const idSet = new Set(outcome.applied);
+      setTasks(prev => prev.filter(t => !idSet.has(t.id)));
+      if (outcome.unknown) await refreshFromBackend();
+      const message = `已删除 ${outcome.count} 个任务` + (outcome.skippedCount ? `，跳过 ${outcome.skippedCount} 个（${outcome.reason}）` : '');
+      if (outcome.applied.length) toast.action(message, {
+        label: '撤销', onAction: async () => {
+          for (const id of outcome.applied) await restoreTaskToList(Number(id));
         },
       });
+      else toast.info(message);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '批量删除失败');
     }
@@ -1097,13 +1212,24 @@ export default function App() {
     }));
   }, []);
   /** 材料/汇报类通知：切到对应项目，再进人轴或汇报页 */
-  const handleOpenNotificationTarget = useCallback((target: import('./utils/notificationText').NotificationTarget) => {
-    if (target.projectId != null) {
-      const hit = displayProjects.find((p) => String(p.id) === String(target.projectId));
-      if (hit) setCurrentProject(hit);
+  const handleOpenNotificationTarget = useCallback(async (target: import('./utils/notificationText').NotificationTarget) => {
+    try {target = await resolveNotificationScope(target);}
+    catch(err) {toast.error(err instanceof Error ? err.message : '无法打开通知对象'); return;}
+    const project = displayProjects.find(p => p.id === String(target.projectId));
+    if (target.projectId && !project) {toast.error('无法访问通知所属项目'); return;}
+    if (project) setCurrentProject(project);
+    if (target.taskId) {
+      try {setSelectedTask(mapTask(await getTask(target.taskId)));}
+      catch(err) {toast.error(err instanceof Error ? err.message : '无法打开任务');}
+      return;
     }
+    if (target.reportId || target.packageId) {
+      setNotificationObject(target);
+      return;
+    }
+    if (target.nodeId && project) setAxisTarget({projectId:project.id, nodeId:String(target.nodeId)});
     switchView(target.view);
-  }, [displayProjects, switchView]);
+  }, [displayProjects, switchView, toast]);
 
   const handleOpenSettings = useCallback(() => switchView('settings'), [switchView]);
   const handleReload = useCallback(() => {
@@ -1113,7 +1239,6 @@ export default function App() {
   const handleOpenNotifications = useCallback(() => setIsNotificationsModalOpen(true), []);
   const handleLogout = useCallback(async () => {
     await logout();
-    setAuthed(false);
   }, []);
 
   const handleOpenNewTask = useCallback(() => {
@@ -1199,6 +1324,7 @@ export default function App() {
           ) : inviteNotice ? (
             <span className="inline-flex items-center justify-center gap-2">
               <span>{inviteNotice}</span>
+              {readInviteToken() && <button type="button" className="underline" onClick={handleLogout}>换账号接受邀请</button>}
               {inviteRefreshFailed && (
                 <button
                   type="button"
@@ -1232,7 +1358,7 @@ export default function App() {
         companyId={companyId}
         currentUser={user}
         projects={displayProjects}
-        onViewReports={() => { setRecordProgressOpen(false); setAssistantFocus('reports'); switchView('reports'); }}
+        onViewReports={projectId => { const project = projects.find(item => item.id === projectId); if (project) setCurrentProject(project); setRecordProgressOpen(false); setAssistantFocus('reports'); switchView('reports'); }}
       />
 
       {isMobileView ? (
@@ -1243,6 +1369,9 @@ export default function App() {
           projects={displayProjects}
           currentProject={currentProject}
           onSelectProject={setCurrentProject}
+          onProjectCreated={project => { setProjects(items => [project, ...items.filter(item => item.id !== project.id)]); setCurrentProject(project); }}
+          onCompanyJoined={async id => { preferredCompanyIdRef.current = id; await refreshFromBackend(); }}
+          onRequirePhoneVerify={() => setPhoneGateOpen(true)}
           inviteLandingProjectId={inviteLandingProjectId}
           onInviteLandingHandled={() => setInviteLandingProjectId(null)}
           activities={activities}
@@ -1290,6 +1419,7 @@ export default function App() {
         lang={settings.language}
         onToggleLang={handleToggleLang}
         onOpenSettings={handleOpenSettings}
+        onCreateProject={() => { setWorkspaceError(null); setWorkspaceModal(companyId ? 'project' : 'company'); }}
         onResetDemo={handleReload}
         onOpenNewTask={handleOpenNewTask}
         onOpenQuickAdd={handleOpenQuickAdd}
@@ -1312,10 +1442,21 @@ export default function App() {
               view={activeView} scope={taskWorkspaceScope} lang={settings.language}
               onViewChange={switchView} onScopeChange={setTaskWorkspaceScope}
               onOpenTrash={() => { setTrashReturnView(activeView); switchView('trash'); }} />}
+            {desktopTaskProject && !desktopProjectList.tasks && <div className="p-4" role="status">{desktopProjectList.error
+              ? <button className="text-error underline" onClick={desktopProjectList.retry}>{desktopProjectList.error} · 重试</button>
+              : '正在读取项目任务…'}</div>}
             {activeView === 'trash' && <button type="button" onClick={() => switchView(trashReturnView)}
               className="min-h-[44px] px-3 text-primary font-medium">{settings.language === 'zh' ? '返回任务管理' : 'Back to tasks'}</button>}
             <React.Suspense fallback={<ViewLoadingFallback />}>
-            {activeView === 'dashboard' && (
+            {activeView === 'dashboard' && currentProject.id !== 'all' && <MobileProjectOverviewScreen
+              key={currentProject.id} projectId={Number(currentProject.id)} userId={String(user.id)} revision={tasks}
+              onCreateTask={handleOpenNewTask} onSelectTask={setSelectedTask}
+              onNavigateToTasks={() => { setTaskWorkspaceScope('all'); switchView('tasks'); }}
+              onNavigateToKanban={() => switchView('kanban')} onNavigateToAxis={() => switchView('people-axis')}
+              onNavigateToSettings={() => setShowProjectSettings(true)} onNavigateToInvite={() => { setInviteTeamProject(currentProject.id); switchView('team'); }}
+              onNavigateToReports={() => switchView('reports')} onNavigateToKnowledge={() => switchView('knowledge')} />}
+            {showProjectSettings && currentProject.id !== 'all' && <ProjectSettingsModal projectId={Number(currentProject.id)} members={projectMembers} canManage onClose={() => setShowProjectSettings(false)} />}
+            {activeView === 'dashboard' && currentProject.id === 'all' && (
               <DashboardView
                 user={user}
                 projects={projects}
@@ -1326,7 +1467,7 @@ export default function App() {
                   setNewTaskDefaultDate(date); setNewTaskDefaultStatus('To Do'); setNewTaskDefaultSource(undefined);
                   setNewTaskDefaultTitle(''); setNewTaskDefaultDesc(''); setIsNewTaskModalOpen(true);
                 }}
-                onOpenProject={(project) => { setCurrentProject(project); switchView('people-axis'); }}
+                onOpenProject={(project) => { setCurrentProject(project); switchView('dashboard'); }}
                 tasks={filteredTasks}
                 activities={activities}
                 onSelectTask={setSelectedTask}
@@ -1341,6 +1482,7 @@ export default function App() {
 
             {activeView === 'people-axis' && (
               <PeopleAxisView
+                initialNodeId={axisTarget?.projectId === currentProject.id ? axisTarget.nodeId : undefined}
                 lang={settings.language}
                 projectId={currentProject.id}
                 projects={displayProjects}
@@ -1349,16 +1491,24 @@ export default function App() {
             )}
 
             {activeView === 'knowledge' && (
+              <>
+              {knowledgeExcerpt?.projectId === currentProject.id && <article className="space-y-3 p-5 rounded-xl border border-outline-variant" aria-label="知识检索来源">
+                <div className="flex items-center justify-between"><h2>{knowledgeExcerpt.file ? '材料原件' : '知识检索正文'}</h2><button className="text-primary" onClick={() => setKnowledgeExcerpt(undefined)}>关闭</button></div>
+                <p className="text-sm text-on-surface-variant">来源 · {currentProject.name}{knowledgeExcerpt.file ? ' · ' + knowledgeExcerpt.file.original_name : ''}</p>
+                <p className="whitespace-pre-wrap">{knowledgeExcerpt.text}</p>
+                {knowledgeExcerpt.file && <EvidenceOriginal key={knowledgeExcerpt.file.file_id} file={knowledgeExcerpt.file}/>}
+              </article>}
               <PersonalKnowledgeSpace
                 userId={user.id}
                 projects={displayProjects}
                 currentProject={currentProject}
                 onSelectProject={setCurrentProject}
-                onAskKnowledge={() => switchView('reports')}
-              />
+                key={String(currentProject.id) + ":" + String(knowledgePage ?? "")}
+                initialSpace={knowledgePage ? 'project' : 'personal'} initialPageId={knowledgePage}
+              /></>
             )}
 
-            {activeView === 'tasks' && (
+            {activeView === 'tasks' && (!desktopTaskProject || desktopProjectList.tasks) && (
               <MyTasksView
                 tasks={filterTaskWorkspace(filteredTasks, taskWorkspaceScope)}
                 onToggleTaskCompletion={handleToggleTaskCompletion}
@@ -1380,7 +1530,7 @@ export default function App() {
               />
             )}
 
-            {activeView === 'kanban' && (
+            {activeView === 'kanban' && (!desktopTaskProject || desktopProjectList.tasks) && (
               <KanbanView
                 tasks={filterTaskWorkspace(filteredTasks, taskWorkspaceScope)}
                 members={projectMembers}
@@ -1396,7 +1546,7 @@ export default function App() {
               />
             )}
 
-            {activeView === 'calendar' && (
+            {activeView === 'calendar' && (!desktopTaskProject || desktopProjectList.tasks) && (
               <CalendarView
                 tasks={filteredTasks}
                 onSelectTask={setSelectedTask}
@@ -1427,7 +1577,7 @@ export default function App() {
             )}
 
             {activeView === 'team' && (
-              <TeamView
+              <TeamView initialInviteOpen={inviteTeamProject === currentProject.id}
                 companyId={companyId}
                 projectId={currentProject.id}
                 projectName={currentProject.name}
@@ -1533,6 +1683,7 @@ export default function App() {
         onClose={() => setIsNewTaskModalOpen(false)}
         onCreateTask={handleCreateTask}
         currentProject={currentProject}
+        projects={projects}
         defaultStatus={newTaskDefaultStatus}
         defaultDate={newTaskDefaultDate}
         defaultPriority={settings.taskDefaults.priority}
@@ -1555,9 +1706,22 @@ export default function App() {
         projects={projects}
         lang={settings.language}
         onSelectTask={(task) => setSelectedTask(task)}
+        onSelectKnowledge={(project, chunk) => {
+          const wiki = ['knowledge_page', 'wiki_entry'].includes(chunk.source_type);
+          const meta = (chunk as typeof chunk & { meta?: { original_name?: string; download_url?: string; mime_type?: string } }).meta;
+          setCurrentProject(project);
+          setKnowledgePage(wiki ? chunk.source_id : undefined);
+          setKnowledgeExcerpt(wiki ? undefined : {
+            projectId: project.id, text: chunk.chunk_text,
+            file: chunk.source_type === 'evidence_file' ? {
+              file_id: chunk.source_id, original_name: meta?.original_name || ('来源文件 #' + chunk.source_id),
+              download_url: meta?.download_url, mime_type: meta?.mime_type,
+            } : undefined,
+          });
+          switchView('knowledge');
+        }}
         onSelectProject={(proj) => {
-          setCurrentProject(proj);
-          switchView('people-axis');
+          setCurrentProject(proj); switchView('dashboard');
         }}
       />
 
@@ -1574,12 +1738,22 @@ export default function App() {
         task={selectedTask}
         onClose={() => setSelectedTask(null)}
         onUpdateTask={handleUpdateTask}
+        memberProjectId={currentProject.id}
         onDeleteTask={handleDeleteTask}
+        onNavigateToNode={(projectId, nodeId) => {
+          const project = projects.find(p => p.id === projectId);
+          if (!project) { toast.error('无法访问该任务所属项目'); return; }
+          setSelectedTask(null);
+          setAxisTarget({ projectId, nodeId });
+          setCurrentProject(project);
+          switchView('people-axis');
+        }}
         members={projectMembers}
         currentUserId={user.id}
         lang={settings.language}
       />
 
+      {notificationObject && <NotificationObjectDialog target={notificationObject} user={user} companyId={companyId} onClose={() => setNotificationObject(null)} />}
       <NotificationsModal
         isOpen={isNotificationsModalOpen}
         onClose={() => setIsNotificationsModalOpen(false)}
@@ -1600,6 +1774,7 @@ export default function App() {
 
       <WorkspaceSetupModal
         isOpen={workspaceModal !== null}
+        key={workspaceModal ?? "closed"} companyId={companyId}
         mode={workspaceModal || 'company'}
         lang={settings.language}
         submitting={workspaceBusy}

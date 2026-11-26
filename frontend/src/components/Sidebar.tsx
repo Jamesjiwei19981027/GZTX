@@ -32,7 +32,7 @@ const SidebarImpl: React.FC<SidebarProps> = ({
     { id: 'reports', label: lang === 'zh' ? 'AI 汇报与助手' : 'AI reports & assistant', icon: 'analytics' },
     { id: 'inbox', label: t.inbox, icon: 'all_inbox' },
     { id: 'team', label: t.team, icon: 'groups' },
-    { id: 'notifications', label: lang === 'zh' ? '通知渠道' : 'Notify channels', icon: 'notifications_active' },
+    { id: 'notifications', label: lang === 'zh' ? '个人通知偏好' : 'Notify channels', icon: 'notifications_active' },
   ];
   const isSecondaryActive = secondaryNavItems.some(item => item.id === activeView) || ['tasks', 'calendar', 'trash'].includes(activeView);
   const primaryActive = (id: ViewMode) => id === activeView

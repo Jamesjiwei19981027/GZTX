@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { BookOpen, FileText, LoaderCircle, Search } from 'lucide-react'
-import { generateWikiDraft, getProjectWiki, publishWikiDraft, type ProjectWikiCatalog, type WikiFact } from '../../api/projectWiki'
+import { updateWikiDraft, deleteWikiDraft, generateWikiDraft, getProjectWiki, publishWikiDraft, type ProjectWikiCatalog, type WikiFact } from '../../api/projectWiki'
 import type { Language } from '../../types'
 import { AxisDialog } from './ResponsibilityWorkspace'
 import './projectWiki.css'
@@ -18,6 +18,7 @@ export function ProjectWikiPanel({ projectId, projectName, lang, onClose }: {
   const zh = lang === 'zh'
   const [catalog, setCatalog] = useState<ProjectWikiCatalog | null>(null)
   const [material, setMaterial] = useState('')
+  const [editing, setEditing] = useState<{id: number; title: string; body: string} | null>(null)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -62,7 +63,14 @@ export function ProjectWikiPanel({ projectId, projectName, lang, onClose }: {
           {catalog.drafts.map(draft => <article className="project-wiki-card is-draft" key={draft.id}>
             <div className="project-wiki-card-title"><FileText size={18} /><strong className="font-medium">{draft.title}</strong><span>{zh ? '待确认' : 'Draft'}</span></div>
             {(draft.meta.proposals || []).map(proposal => <div key={proposal.key}><h4>{proposal.title}</h4><Facts facts={proposal.facts} zh={zh} /></div>)}
-            {catalog.can_publish ? <button className="axis-primary-button" disabled={!!busy} onClick={() => void run(`publish-${draft.id}`, () => publishWikiDraft(projectId, draft.id), zh ? '已发布到项目知识。' : 'Published.')}>
+            {editing?.id === draft.id ? <form onSubmit={e => {
+              e.preventDefault(); void run('edit', async () => { await updateWikiDraft(projectId, draft.id, editing.title, editing.body); setEditing(null) }, '草稿已保存。')
+            }}><label>标题<input value={editing.title} onChange={e => setEditing({ ...editing, title: e.target.value })}/></label>
+            <label>正文<textarea rows={5} value={editing.body} onChange={e => setEditing({ ...editing, body: e.target.value })}/></label>
+            <button disabled={!!busy || !editing.title.trim()}>保存修改</button><button type="button" onClick={() => setEditing(null)}>取消</button></form> :
+              <button disabled={!!busy} onClick={() => setEditing({ id: draft.id, title: draft.title, body: draft.body_text || '' })}>编辑草稿</button>}
+            <button disabled={!!busy} onClick={() => { if (window.confirm('删除这份项目知识草稿？')) void run('delete', () => deleteWikiDraft(projectId, draft.id), '草稿已删除。') }}>删除草稿</button>
+            {catalog.can_publish ? <button className="axis-primary-button" disabled={!!busy || editing?.id === draft.id} onClick={() => void run(`publish-${draft.id}`, () => publishWikiDraft(projectId, draft.id), zh ? '已发布到项目知识。' : 'Published.')}>
               {zh ? '确认发布到项目知识' : 'Confirm and publish'}</button> : <small>{zh ? '等待项目管理人员核对并发布。' : 'Awaiting project manager review.'}</small>}
           </article>)}</section>}
         <section><h3>{zh ? '已发布知识' : 'Published knowledge'}</h3>

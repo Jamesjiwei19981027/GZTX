@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { mapEvidenceStatus, EVIDENCE_STATUS_LABEL } from '../src/api/mappers'
 import { effectiveNodeId, saveRecordProgress } from '../src/api/recordProgress'
-import { summarizeBatchReschedule } from '../src/utils/batchReschedule'
+import { batchOutcome, summarizeBatchReschedule } from '../src/utils/batchReschedule'
 import { pickActiveCompany } from '../src/utils/activeCompany'
 import { notificationTarget, notificationTitle } from '../src/utils/notificationText'
 
@@ -46,10 +46,13 @@ assert.deepEqual(notificationTarget('evidence.rejected', { project_id: 7 }), { v
 assert.deepEqual(notificationTarget('agent.report.submitted', { project_id: '9' }), { view: 'reports', projectId: 9 }); n++
 assert.deepEqual(notificationTarget('evidence.adopted', {}), { view: 'people-axis', projectId: undefined }); n++
 assert.equal(notificationTarget('auth.welcome', { project_id: 1 }), null); n++
+assert.deepEqual(notificationTarget('evidence.rejected', {project_id:2, node_id:5, package_id:10}), {view:'people-axis', projectId:2, nodeId:5, packageId:10}); n++
+assert.deepEqual(notificationTarget('agent.report.submitted', {project_id:2, report_id:20}), {view:'reports', projectId:2, reportId:20}); n++
+assert.deepEqual(notificationTarget('reminder', {task_id:7}), {view:'tasks', projectId:undefined, taskId:7}); n++
 const modal = read('src/components/modals/NotificationsModal.tsx')
 const inbox = read('src/components/views/InboxView.tsx')
 ok(modal.includes('notificationTitle(n.template_key)') && !modal.includes("title: n.template_key"), 'C-4 通知中心不再用原始键')
-ok(inbox.includes('notificationTitle(n.template_key)') && inbox.includes('onOpenTarget(item.target)'), 'C-4 收件箱标题与跳转')
+ok(inbox.includes('notificationTitle(n.template_key)') && inbox.includes('onOpenTarget(selectedItem.target!)') && inbox.includes('去处理') && inbox.includes('map(inboxRow)'), 'C-4 收件箱标题与跳转')
 ok(app.includes('onOpenTarget={handleOpenNotificationTarget}'), 'C-4 App 接线')
 
 // WR-19：切换项目后旧项目的事项不得带到保存里
@@ -58,7 +61,8 @@ ok(effectiveNodeId('5', ['5', '6'], true) === 5, 'WR-19 属于当前项目')
 ok(effectiveNodeId('9', ['5', '6'], true) === null, 'WR-19 不属于当前项目则丢弃')
 ok(effectiveNodeId('9', [], false) === 9, 'WR-19 列表加载中不误丢')
 const rp = read('src/mobile/features/progress/RecordProgressScreen.tsx')
-ok(rp.includes("setSelectedProjectId(e.target.value); setSelectedNodeId('')"), 'WR-19 切项目清空已选事项')
+const changeProject = rp.slice(rp.indexOf('const selectProject ='), rp.indexOf('useEffect(() => {', rp.indexOf('const selectProject =')))
+ok(changeProject.includes("setSelectedNodeId('')") && changeProject.includes('setUploadedFiles([])') && changeProject.includes('requests.current.abort()') && changeProject.includes('setSelectedProjectId(next)'), 'WR-19 切项目清空事项与附件并取消旧请求')
 ok(rp.includes('effectiveNodeId(selectedNodeId'), 'WR-19 保存以当前选择为准')
 
 // WR-14：汇报草稿 / 个人知识带上附件 id
@@ -89,6 +93,12 @@ ok(r1.message === '已顺延 2 条任务至 2026-12-01，1 条只读任务未顺
 const r2 = summarizeBatchReschedule(['1', '2'], { updated_count: 2, skipped_readonly: 0, skipped_task_ids: [] }, '2026-12-01')
 ok(r2.applied.length === 2 && r2.skippedCount === 0 && !r2.message.includes('只读'), 'WR-44 无跳过')
 ok(app.includes('summarizeBatchReschedule(taskIds, res, dueDate)'), 'WR-44 App 接线')
+
+const partial = batchOutcome(['1','2','3'], {deleted_ids:[3], skipped_reasons:{1:'forbidden',2:'readonly'}}, 1)
+assert.deepEqual(partial.applied, ['3']); n++
+ok(partial.reason.includes('无操作权限') && partial.reason.includes('只读'), '部分成功仅按服务端 ID 更新并翻译原因')
+const legacyPartial = batchOutcome(['1','2','3'], {deleted_count:1}, 1)
+ok(legacyPartial.unknown && !legacyPartial.applied.length, '旧版仅计数的部分成功须刷新，不猜成功项')
 
 // WR-20：接受另一家公司邀请后切到该公司身份
 const cos = [{ id: 1 }, { id: 2 }]

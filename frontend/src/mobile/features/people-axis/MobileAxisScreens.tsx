@@ -7,6 +7,7 @@ import {
   ResponsibilityPermissions,
 } from '../../../types';
 import {
+  getTreeNode,
   getProjectTree,
   listProjectMembers,
   createNode,
@@ -32,6 +33,9 @@ import {
 } from '../../../api/reports';
 import { averagePeopleAxisProgress, applyTimeOrder, type AxisOrderMode } from '../../../components/views/peopleAxisUtils';
 import { MatterEditForm, MatterDeleteConfirm } from '../../../components/views/MatterEditDialog';
+import { withAxisPersonMetadata } from '../../../api/axisPerson';
+import { EVIDENCE_STATUS_LABEL } from '../../../api/mappers';
+import { PackageOriginals } from '../../../components/EvidenceOriginals';
 import { restoreMatterNode } from '../../../api/manage';
 import { getMyPermissions, MyProjectPermissions } from '../../../api/shell';
 import { AppIcon } from '../../ui/AppIcon';
@@ -65,6 +69,11 @@ import { PersonMembershipActions } from '../../../components/PersonMembershipAct
 
 export interface MobileAxisScreensProps {
   projectId: string | number;
+  initialNodeId?: string;
+  comparisonNodeId?: string;
+  onOpenPackage?: (id: string, nodeId: string, projectId: number) => void;
+  onViewComparison?: (nodeId: string, projectId: number) => void;
+  onBackFromComparison?: () => void;
   projects?: Project[];
   currentProject: Project;
   currentUser: UserProfile;
@@ -86,7 +95,7 @@ export type AxisSpacing = 'compact' | 'standard' | 'loose';
 // ==========================================
 
 export const MobileAxisScreens: React.FC<MobileAxisScreensProps> = ({
-  projectId,
+  projectId, initialNodeId, comparisonNodeId, onOpenPackage, onViewComparison, onBackFromComparison,
   projects = [],
   currentProject,
   currentUser,
@@ -98,10 +107,7 @@ export const MobileAxisScreens: React.FC<MobileAxisScreensProps> = ({
   onOpenAudit,
   onOpenDelegation,
 }) => {
-  const pid =
-    Number(projectId) ||
-    Number(projects.find((project) => String(project.id) !== 'all')?.id) ||
-    Number(currentProject.id);
+  const pid = Number(projectId || currentProject.id);
   // 每次进入项目都有独立身份；A→B→A 也不能接纳第一次 A 的异步结果。
   const projectScope = useMemo(() => ({ pid }), [pid, companyId, currentUser.id]);
   const activeScopeRef = useRef<typeof projectScope | null>(projectScope);
@@ -227,8 +233,8 @@ export const MobileAxisScreens: React.FC<MobileAxisScreensProps> = ({
       try {
         const enriched = await enrichMattersWithEvidence(mapped);
         if (isCurrent()) setAxisNodes(enriched);
-      } catch {
-        // 材料获取失败时保留已映射节点
+      } catch (err) {
+        if (isCurrent()) setError(err instanceof Error ? err.message : '材料读取失败');
       }
     } catch (err: unknown) {
       if (!isCurrent()) return;
@@ -255,6 +261,20 @@ export const MobileAxisScreens: React.FC<MobileAxisScreensProps> = ({
     );
   }, [axisNodes, currentUserIdNum, currentUser.id, currentUser.name]);
 
+  const myMatters = useMemo(() => axisNodes.flatMap(owner => owner.workItems.filter(item =>
+    item.assigneeUserIds?.length ? item.assigneeUserIds.includes(currentUserIdNum) : owner.ownerUserIds?.includes(currentUserIdNum)
+  )), [axisNodes, currentUserIdNum]);
+  const openedNode = useRef('');
+  useEffect(() => {
+    if (!initialNodeId) { openedNode.current = ''; return; }
+    const identity = pid + ':' + initialNodeId;
+    if (loading || openedNode.current === identity) return;
+    const owner = axisNodes.find(n => n.id === initialNodeId || n.workItems.some(w => w.id === initialNodeId));
+    if (owner) {
+      openedNode.current = identity; setDetailNode(owner); setSelectedNodeId(owner.id);
+      requestAnimationFrame(() => document.getElementById('mobile-axis-matter-' + initialNodeId)?.scrollIntoView({ block: 'nearest' }));
+    }
+  }, [initialNodeId, pid, loading, axisNodes]);
   const supervisorNode = useMemo(() => {
     if (!selfNode || !selfNode.parentId) return null;
     return axisNodes.find((n) => n.id === selfNode.parentId) || null;
@@ -326,7 +346,7 @@ export const MobileAxisScreens: React.FC<MobileAxisScreensProps> = ({
   }, [selfNode, locateNode]);
 
   const canChangeSupervisor = Boolean(permissions?.is_pm || permissions?.is_superadmin);
-  const nodeCan = (node: PeopleAxisNode | null | undefined, capability: 'can_edit_person' | 'can_add_subordinate' | 'can_manage_permissions' | 'can_move_person') => {
+  const nodeCan = (node: PeopleAxisNode | null | undefined, capability: 'can_edit_person' | 'can_add_subordinate' | 'can_manage_permissions' | 'can_move_person' | 'can_add_work_item') => {
     if (!node) return false;
     const explicit = permissions?.node_permissions?.[node.id]?.[capability];
     if (explicit !== undefined) return explicit;
@@ -344,8 +364,10 @@ export const MobileAxisScreens: React.FC<MobileAxisScreensProps> = ({
         <MobileEmptyState
           iconName="folder"
           title="请先选择具体项目"
-          description="你还没有加入任何项目，或当前是“全部项目”。加入或选择一个项目后再查看人轴。"
+          description="选择要查看的项目责任链。"
         />
+        <div className="px-4 space-y-2">{projects.filter(project => Number(project.id) > 0).map(project =>
+          <button type="button" key={project.id} className="block w-full min-h-12 border-b border-outline-variant text-left" onClick={() => onSelectProject?.(project)}>{project.name}</button>)}</div>
       </div>
     );
   }
@@ -365,6 +387,26 @@ export const MobileAxisScreens: React.FC<MobileAxisScreensProps> = ({
         />
       </div>
     );
+  }
+
+  if (comparisonNodeId) {
+    const owner = axisNodes.find(n => n.id === comparisonNodeId);
+    const report = owner ? latestReportByUser(agentReports, owner.ownerUserIds?.[0]) : null;
+    return <div className="flex flex-col h-full bg-surface">
+      <MobileTopBar title="汇报与材料对照" showBack onBack={onBackFromComparison} />
+      <main className="flex-1 overflow-y-auto p-4 space-y-4">
+        {!owner ? <p role="alert">此责任节点已移除或无法查看。</p> : <>
+          <h2>{owner.person.name} · {owner.roleTitle}</h2>
+          <section><h3>最近汇报</h3><p className="whitespace-pre-wrap">{reportsLoadFailed ? '汇报读取失败' : report?.summary_text || '暂无汇报'}</p></section>
+          <section><h3>责任事项与材料</h3>{!owner.workItems.length && <p>暂无责任事项</p>}
+            {owner.workItems.map(item => <article key={item.id} className="py-3 border-b border-outline-variant">
+              <strong>{item.title} · {item.progress}%</strong>
+              {item.evidenceLoadError ? <p role="alert">材料读取失败：{item.evidenceLoadError}</p> : !item.evidences.length ? <p>暂无材料</p> : item.evidences.map(ev =>
+                <div key={ev.id}><p>{ev.title} · {EVIDENCE_STATUS_LABEL[ev.status]}</p><PackageOriginals packageId={Number(ev.id)} /></div>)}
+            </article>)}
+          </section></>}
+      </main>
+    </div>;
   }
 
   return (
@@ -683,20 +725,11 @@ export const MobileAxisScreens: React.FC<MobileAxisScreensProps> = ({
             <div className="mt-4 pt-2">
               <div className="flex items-center justify-between mb-2 px-1">
                 <h2 className="text-sm font-medium text-on-surface dark:text-on-surface">我的责任事项</h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (selfNode) setDetailNode(selfNode);
-                  }}
-                  className="text-xs font-medium text-on-surface-variant dark:text-on-surface-variant cursor-pointer"
-                >
-                  查看全部
-                </button>
               </div>
 
               <div className="bg-surface-container-lowest dark:bg-surface-container rounded-xl border border-outline-variant dark:border-outline-variant  divide-y divide-outline-variant dark:divide-outline-variant overflow-hidden">
-                {selfNode && selfNode.workItems.length > 0 ? (
-                  selfNode.workItems.map((item) => (
+                {myMatters.length > 0 ? (
+                  myMatters.map((item) => (
                     <div
                       key={item.id}
                       onClick={() => onOpenEvidence?.(item.id)}
@@ -721,7 +754,7 @@ export const MobileAxisScreens: React.FC<MobileAxisScreensProps> = ({
                                 {isDone ? '已完成' : isOverdue ? `逾期 ${overdueDays} 天` : '进行中'}
                               </span>
                               {' · '}
-                              {item.evidences?.length ?? 0} 份材料
+                              {item.evidenceLoadError ? '材料加载失败' : `${item.evidences.length} 份材料`}
                             </p>
                           );
                         })()}
@@ -1082,7 +1115,11 @@ export const MobileAxisScreens: React.FC<MobileAxisScreensProps> = ({
             onEditMatter={(item) => { setDetailNode(null); setMatterAction({ mode: 'edit', item }); }}
             onDeleteMatter={(item) => { setDetailNode(null); setMatterAction({ mode: 'delete', item }); }}
             onOpenEvidence={onOpenEvidence}
-            onNavigateToReport={onNavigateToReport}
+            onViewComparison={() => onViewComparison?.(detailNode.id, pid)}
+            onOpenPackage={(id, matter) => onOpenPackage?.(id, matter, pid)}
+            canAddMatter={nodeCan(detailNode, 'can_add_work_item')}
+            canSubmitMatter={item => permissions?.node_permissions?.[item.id]?.can_submit_evidence ?? Boolean(permissions?.can_submit_evidence)}
+            onCreateMatter={async title => { await createNode(pid, { node_type_key: 'work_item', parent_id: Number(detailNode.id), title }); await loadData(); }}
             onEditPerson={() => {
               const target = detailNode;
               setDetailNode(null);
@@ -1390,7 +1427,11 @@ interface NodeDetailContentProps {
   canManagePermissions: boolean;
   canChangeSupervisor: boolean;
   onOpenEvidence?: (nodeId?: string) => void;
-  onNavigateToReport?: (reportId?: string, nodeId?: string, projectId?: string | number) => void;
+  onOpenPackage: (id: string, matter: string) => void;
+  onViewComparison: () => void;
+  canAddMatter: boolean;
+  canSubmitMatter: (item: AxisWorkItem) => boolean;
+  onCreateMatter: (title: string) => Promise<void>;
   onEditPerson: () => void;
   onEditPermissions: () => void;
   onMoveSupervisor: () => void;
@@ -1409,7 +1450,7 @@ const NodeDetailContent: React.FC<NodeDetailContentProps> = ({
   canManagePermissions,
   canChangeSupervisor,
   onOpenEvidence,
-  onNavigateToReport,
+  onOpenPackage, onViewComparison, canAddMatter, canSubmitMatter, onCreateMatter,
   onEditPerson,
   onEditPermissions,
   onMoveSupervisor,
@@ -1420,6 +1461,14 @@ const NodeDetailContent: React.FC<NodeDetailContentProps> = ({
 }) => {
   const [tab, setTab] = useState<'matters' | 'evidence' | 'progress'>('matters');
 
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [pendingOnly, setPendingOnly] = useState(false);
+  const [evidenceMatter, setEvidenceMatter] = useState('');
+  const targets = node.workItems.filter(canSubmitMatter);
+  const selectedMatter = targets.some(w => w.id === evidenceMatter) ? evidenceMatter : targets.length === 1 ? targets[0].id : '';
   const supervisor = allNodes.find((n) => n.id === node.parentId);
   const subordinates = allNodes.filter((n) => n.parentId === node.id);
 
@@ -1481,11 +1530,21 @@ const NodeDetailContent: React.FC<NodeDetailContentProps> = ({
       {/* 选项卡内容 */}
       {tab === 'matters' && (
         <div className="space-y-2">
+          {canAddMatter && (adding ? <form className="space-y-2" onSubmit={async event => {
+            event.preventDefault(); if (busy || !title.trim()) return;
+            setBusy(true); setError('');
+            try { await onCreateMatter(title.trim()); setAdding(false); setTitle(''); }
+            catch (err) { setError(err instanceof Error ? err.message : '新增事项失败'); }
+            finally { setBusy(false); }
+          }}><MobileInput value={title} onChange={e => setTitle(e.target.value)} aria-label="事项名称" placeholder="事项名称" required />
+            <button type="submit" disabled={busy || !title.trim()}>保存事项</button><button type="button" disabled={busy} onClick={() => setAdding(false)}>取消</button>
+            {error && <p role="alert">{error}</p>}
+          </form> : <button type="button" className="axis-primary-button" onClick={() => setAdding(true)}>新增事项</button>)}
           {node.workItems.length > 0 ? (
             node.workItems.map((item) => (
               <div
-                key={item.id}
-                onClick={() => onOpenEvidence?.(item.id)}
+                key={item.id} id={'mobile-axis-matter-' + item.id}
+                onClick={() => canSubmitMatter(item) && onOpenEvidence?.(item.id)}
                 className="py-3 border-b border-outline-variant flex items-center justify-between gap-2 cursor-pointer active:bg-surface-container"
               >
                 <div>
@@ -1526,11 +1585,17 @@ const NodeDetailContent: React.FC<NodeDetailContentProps> = ({
           <div className="p-4 bg-surface-container-lowest dark:bg-surface-container border border-outline-variant dark:border-outline-variant rounded-xl text-center">
             <AppIcon name="file" size={18} className="mx-auto text-inherit mb-1" />
             <p className="text-xs text-on-surface-variant dark:text-on-surface-variant">
-              已收录 {node.workItems.reduce((acc, w) => acc + (w.evidences?.length || 0), 0)} 份证据材料
+              {node.workItems.some(w => w.evidenceLoadError) ? '部分材料读取失败，请刷新重试' : `已收录 ${node.workItems.reduce((acc, w) => acc + w.evidences.length, 0)} 份证据材料`}
             </p>
+            <label className="block py-2"><input type="checkbox" checked={pendingOnly} onChange={e => setPendingOnly(e.target.checked)} /> 仅看待审核材料</label>
+            {node.workItems.flatMap(w => w.evidences.filter(ev => !pendingOnly || ev.status === 'awaiting_review').map(ev =>
+              <button key={ev.id} type="button" className="block py-2 text-left border-b border-outline-variant w-full" onClick={() => onOpenPackage(ev.id, w.id)}>
+                {ev.title} · {EVIDENCE_STATUS_LABEL[ev.status]}<small className="block">{w.title}</small></button>))}
+            {targets.length > 0 && <label className="block">归属事项 <select value={selectedMatter} onChange={e => setEvidenceMatter(e.target.value)}>
+              <option value="">请选择事项</option>{targets.map(w => <option key={w.id} value={w.id}>{w.title}</option>)}</select></label>}
             <button
-              type="button"
-              onClick={() => onOpenEvidence?.(node.id)}
+              type="button" disabled={!selectedMatter}
+              onClick={() => selectedMatter && onOpenEvidence?.(selectedMatter)}
               className="mt-3 inline-flex items-center gap-1 px-4 py-2 bg-primary text-on-primary rounded-lg text-xs font-medium cursor-pointer active:opacity-80"
             >
               <AppIcon name="plus" size={18} />
@@ -1573,7 +1638,7 @@ const NodeDetailContent: React.FC<NodeDetailContentProps> = ({
       <div className="pt-2 space-y-2">
         <button
           type="button"
-          onClick={() => onNavigateToReport?.(undefined, node.id)}
+          onClick={onViewComparison}
           className="w-full min-h-[48px] rounded-lg bg-primary text-on-primary font-medium text-xs flex items-center justify-center gap-1 active:opacity-80 cursor-pointer"
         >
           <AppIcon name="file" size={18} />
@@ -1693,20 +1758,16 @@ const EditPersonForm: React.FC<EditPersonFormProps> = ({
         await createNode(projectId, {
           node_type_key: 'person',
           title: name.trim(),
-          description: `${roleTitle.trim()} / ${department.trim()}`,
+          description: withAxisPersonMetadata('', { name: name.trim(), roleTitle: roleTitle.trim(), department: department.trim() }),
           parent_id: parentId ? Number(parentId) : null,
           node_origin: parentId ? 'subordinate' : 'project',
           assignees: selectedUserId ? [{ user_id: selectedUserId, role_key: 'primary' }] : [],
         });
       } else if (node) {
+        const latest = await getTreeNode(Number(node.id));
         await updateTreeNode(Number(node.id), {
           title: name.trim(),
-          description: `${roleTitle.trim()} / ${department.trim()}`,
-          ...(canManageAssignees ? {assignees: selectedUserId
-            ? [{ user_id: selectedUserId, role_key: 'primary' }]
-            : node.ownerUserIds?.[0]
-            ? [{ user_id: node.ownerUserIds[0], role_key: 'primary' }]
-            : []} : {}),
+          description: withAxisPersonMetadata(latest.description, { name: name.trim(), roleTitle: roleTitle.trim(), department: department.trim() }),
         });
         if (canChangeSupervisor && parentId !== (node.parentId || '')) {
           await moveNode(Number(node.id), {
@@ -1735,7 +1796,7 @@ const EditPersonForm: React.FC<EditPersonFormProps> = ({
       <MobileField label="关联项目成员">
         <select
           value={selectedUserId || ''}
-          disabled={!canManageAssignees}
+          disabled={mode === 'edit' || !canManageAssignees}
           onChange={(e) => handleMemberChange(Number(e.target.value))}
           className="w-full min-h-[48px] px-3 text-sm bg-surface-container-lowest dark:bg-surface-container border border-outline-variant dark:border-outline-variant rounded-lg text-on-surface dark:text-on-surface"
         >

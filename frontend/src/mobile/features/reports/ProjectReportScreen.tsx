@@ -46,6 +46,7 @@ export const ProjectReportScreen: React.FC<ProjectReportScreenProps> = ({
 
     setLoading(true);
     setError(null);
+    setSummaries(null);
     setEnvelopeSummary('');
     setSubordinateReports([]);
 
@@ -56,7 +57,7 @@ export const ProjectReportScreen: React.FC<ProjectReportScreenProps> = ({
         pending: r.items.find((i) => i.status !== 'published') || null,
         canPublish: r.can_publish,
       });
-    }).catch(() => undefined);
+    }).catch(err => { if (!cancelled) setError(err instanceof Error ? err.message : '发布状态加载失败'); });
     void loadSummaries();
     Promise.all([listAgentReports(numericProjectId), getLatestProjectAgentReport(numericProjectId)])
       .then(([res, latest]) => {
@@ -149,7 +150,7 @@ export const ProjectReportScreen: React.FC<ProjectReportScreenProps> = ({
         {/* 顶部待确认状态标签 */}
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-surface-container text-[#a86412] dark:bg-surface-container dark:text-[#d9a35b] border border-outline-variant dark:border-[#d9a35b] tabular-nums">
-            待管理者确认
+            {summaries?.pending ? '待管理者确认' : summaries?.latest ? '已发布' : loading ? '正在加载' : '暂无已生成的汇总'}
           </span>
           <span className="text-xs text-outline">
             已收录 {submittedCount} 份成员汇报
@@ -178,7 +179,7 @@ export const ProjectReportScreen: React.FC<ProjectReportScreenProps> = ({
           </h3>
           <div className="p-4 bg-surface-container-lowest dark:bg-surface-container rounded-xl border border-outline-variant/80 dark:border-outline-variant shadow-sm dark:shadow-none text-sm text-on-surface dark:text-outline leading-relaxed whitespace-pre-wrap">
             {envelopeSummary ||
-              `核心业务任务与汇报链路联调进行中。已收到 ${submittedCount} 份成员汇报，移动端各审核页面进入联调测试阶段。`}
+              `暂无项目汇总。成员提交汇报后，项目负责人可生成摘要。`}
           </div>
         </section>
 
@@ -217,7 +218,7 @@ export const ProjectReportScreen: React.FC<ProjectReportScreenProps> = ({
           )}
           <button
             type="button"
-            disabled={aggregating}
+            disabled={aggregating || !summaries?.canPublish}
             onClick={() => void handleGenerateAggregate()}
             className="w-full min-h-[48px] rounded-lg bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary/90 active:bg-primary/90 disabled:opacity-50 shadow-sm dark:shadow-none cursor-pointer transition-ink-colors tabular-nums"
           >
@@ -231,7 +232,7 @@ export const ProjectReportScreen: React.FC<ProjectReportScreenProps> = ({
 
           <button
             type="button"
-            disabled={publishing || !summaries?.pending}
+            disabled={publishing || !summaries?.pending || !summaries.canPublish}
             onClick={() => void handlePublishSummary()}
             className="w-full min-h-[48px] rounded-lg bg-surface-container-lowest dark:bg-surface-container-lowest border border-outline-variant dark:border-outline-variant text-on-surface dark:text-outline text-sm font-medium flex items-center justify-center gap-2 hover:bg-surface cursor-pointer shadow-2xs transition-ink-colors tabular-nums"
           >

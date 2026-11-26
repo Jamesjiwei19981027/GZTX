@@ -54,19 +54,19 @@ try {
           await tap(page.getByRole('button', { name: '项目列表', exact: true }));
           await tap(page.getByText(name, { exact: true }));
         } else {
-          await tap(page.getByRole('banner').getByRole('button').filter({ hasText: /全盘研发概览|责任树联合调试|跨项目角色联调/ }).first());
+          await tap(page.getByRole('banner').getByRole('button').filter({ hasText: /全部项目|责任树联合调试|跨项目角色联调/ }).first());
           await tap(page.getByRole('banner').getByRole('button').filter({ hasText: name }).last());
         }
       };
       for (const [id, name] of [['1', '责任树联合调试'], ['2', '跨项目角色联调']]) {
-        const request = page.waitForResponse(response => response.url().includes('/tasks/stats/trend?') && new URL(response.url()).searchParams.get('project_id') === id);
+        const request = page.waitForResponse(response => new URL(response.url()).pathname.endsWith(`/projects/${id}/tasks`));
         await chooseProject(name);
         expect((await request).ok()).toBe(true);
         await expect(trend.getByRole('img')).toBeVisible();
-        await expect(trend.getByText('当前项目及个人待办', { exact: false })).toBeVisible();
+        await expect(trend.getByText('当前项目本周期新建任务', { exact: false })).toBeVisible();
       }
       const all = page.waitForResponse(response => response.url().includes('/tasks/stats/trend?') && !new URL(response.url()).searchParams.has('project_id'));
-      await chooseProject(mobile ? '全部项目' : '全盘研发概览');
+      await chooseProject(mobile ? '全部项目' : '全部项目');
       expect((await all).ok()).toBe(true);
       await expect(trend.getByRole('img')).toBeVisible();
       checks.push(label + '：项目1／项目2／全部切换，趋势请求同步范围'); console.log('PASS ' + checks.at(-1));
@@ -132,7 +132,7 @@ try {
     await expect(calendar.getByText(title, { exact: true })).toBeVisible();
     await tap(calendar.getByRole('button').filter({ hasText: title }));
     await page.getByLabel('截止日期', { exact: true }).fill(dates.today);
-    await tap(page.getByRole('button', { name: mobile ? '确认更新任务' : '保存日程', exact: true }));
+    await tap(page.getByRole('button', { name: mobile ? '确认更新任务' : '保存修改', exact: true }));
     if (!mobile) await tap(page.getByRole('button', { name: '查看日程修改记录', exact: true }));
     else {
       await tap(calendar.getByRole('button', { name: dates.today, exact: true }));

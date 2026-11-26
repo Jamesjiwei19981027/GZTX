@@ -72,7 +72,7 @@ async function backend(page: Page, count = 2) {
 for (const width of [390, 1280]) test(`simple note opens above a long list and accepts text without a title at ${width}px`, async ({ page }) => {
   await backend(page, 24)
   await mount(page, '1', width)
-  await expect(page.locator('.personal-knowledge')).not.toContainText(/wiki/i)
+  await expect(page.getByRole('button', { name: '项目 Wiki', exact: true })).toBeVisible()
   const before = await page.evaluate(() => window.scrollY)
   await page.getByRole('button', { name: '记一条', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '记一条', exact: true })
@@ -88,11 +88,16 @@ for (const width of [390, 1280]) test(`simple note opens above a long list and a
   await expect(page.getByRole('button', { name: '打开 记录这次验收的经验。', exact: true })).toBeVisible()
 })
 
-test('requires a concrete project before reading personal entries', async ({ page }) => {
+test('records an unscoped note without reading another project’s entries', async ({ page }) => {
   let reads = 0
   await page.route('**/api/v1/projects/*/personal-knowledge**', route => { reads++; return success(route, { scope: { company_id: 3, project_id: 1, owner_user_id: 7 }, entries: [], links: [] }) })
   await mount(page, 'all')
-  await expect(page.getByText('选择项目后，就能记录、整理和查找自己的知识。')).toBeVisible()
+  await page.getByRole('button', { name: '记录个人笔记' }).click()
+  await page.getByRole('dialog').getByLabel('正文').fill('先记录，再整理')
+  await page.getByRole('button', { name: '保存笔记' }).click()
+  await expect(page.getByRole('button', { name: '先记录，再整理' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('button', { name: '先记录，再整理' })).toBeVisible()
   expect(reads).toBe(0)
   await page.getByLabel('知识空间项目').selectOption('1')
   await expect(page.getByText('记下第一条工作积累')).toBeVisible()

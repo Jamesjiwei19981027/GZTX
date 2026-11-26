@@ -4,7 +4,7 @@ import { MobileNavigationProvider, useMobileNavigation } from './navigation/Mobi
 import { MobileRouteOutlet, MobileRouteOutletSharedProps } from './navigation/MobileRouteOutlet';
 import { MobileTabBar } from './ui/MobileTabBar';
 import { mapLegacyViewToMobileRoute } from './navigation/mobileRoutes';
-import { readDeepLink } from '../utils/deepLink';
+import { readDeepLink, writeDeepLink } from '../utils/deepLink';
 import { subscribePushOpen } from '../push/nativePush';
 import { readyPushTarget } from '../push/pushTarget';
 
@@ -52,11 +52,24 @@ const MobileAppShellInner: React.FC<MobileAppShellProps> = (props) => {
 export const MobileAppShell: React.FC<MobileAppShellProps> = (props) => {
   const [initialRoute] = React.useState(() => {
     const link = readDeepLink();
-    return mapLegacyViewToMobileRoute(link.view, { taskId: link.taskId });
+    if (!link.view && link.projectId && !link.taskId) return {
+      tab: 'work' as const, screen: 'project-overview', presentation: 'page' as const, params: { projectId: link.projectId }, title: '项目概览',
+    };
+    return mapLegacyViewToMobileRoute(link.view, { taskId: link.taskId, projectId: link.projectId });
   });
   return (
     <NativeRuntimeProvider>
-      <MobileNavigationProvider initialTab={initialRoute.tab} initialRoute={initialRoute}>
+      <MobileNavigationProvider initialTab={initialRoute.tab} initialRoute={initialRoute}
+        onHistoryReturn={programmatic => {
+          const link = readDeepLink();
+          if (programmatic) {
+            // 收起选择器时保留刚选定的项目，并让刷新恢复这一选择。
+            writeDeepLink({...link, projectId: props.currentProject.id});
+          } else {
+            const previous = props.projects.find(project => project.id === (link.projectId || 'all'));
+            if (previous && previous.id !== props.currentProject.id) props.onSelectProject(previous);
+          }
+        }}>
         <MobileAppShellInner {...props} />
       </MobileNavigationProvider>
     </NativeRuntimeProvider>

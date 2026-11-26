@@ -149,7 +149,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
   const filteredTasks = tasks.filter((task) => {
     if (statusFilter !== 'All' && task.status !== statusFilter) return false;
     if (priorityFilter !== 'All' && task.priority !== priorityFilter) return false;
-    if (onlyToday) return task.dueDate === todayStr;
+    if (onlyToday) return Boolean(task.dueDate) && (task.dueDate === todayStr || task.status !== 'Done' && task.dueDate < todayStr);
     return true;
   });
 
@@ -226,7 +226,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
       const current = currentIndex >= 0 ? list[currentIndex] : null;
       if (!current) return;
       e.preventDefault();
-      if (key === 'x') toggleSelected(current.id);
+      if (key === 'x' && !current.readonlyProjection) toggleSelected(current.id);
       else if (key === 'e') onSelectTask(current);
       else if (key === 'c')
         onToggleTaskCompletion(current.id, {
@@ -292,6 +292,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
           <input
             type="checkbox"
             data-testid="task-select"
+            disabled={task.readonlyProjection}
             checked={isSelected}
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => {
@@ -307,9 +308,10 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
           {/* Custom Interactive Checkbox */}
           <div
             data-testid="task-toggle"
+            aria-disabled={task.readonlyProjection}
             onClick={(e) => {
               e.stopPropagation();
-              onToggleTaskCompletion(task.id, e);
+              if (!task.readonlyProjection) onToggleTaskCompletion(task.id, e);
             }}
             className={`w-6 h-6 rounded-lg flex items-center justify-center transition-ink-colors flex-shrink-0 cursor-pointer ${
               isDone
@@ -335,6 +337,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
               }`}
             >
               {task.title}
+              {task.readonlyProjection && <small className="ml-2 text-on-surface-variant">人轴投影 · 只读</small>}
             </span>
             <div className="flex flex-wrap items-center gap-2 mt-1">
               {getPriorityBadge(task.priority)}
@@ -381,9 +384,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
             member.avatar ? <img key={member.id} src={member.avatar} alt={member.name} title={member.name} className="w-7 h-7 rounded-full object-cover border border-outline-variant hidden sm:block shadow-sm dark:shadow-none" /> : <span key={member.id} title={member.name} className="w-7 h-7 rounded-full bg-primary/10 text-primary text-xs font-medium flex items-center justify-center border border-outline-variant hidden sm:flex tabular-nums">{member.name.slice(0, 1)}</span>
           ))}
           {(task.assignees?.length || 0) > 3 && <span className="text-xs font-medium text-on-surface-variant tabular-nums">+{(task.assignees?.length || 0) - 3}</span>}
-          <button className="opacity-0 group-hover:opacity-100 p-2 hover:bg-surface-container dark:hover:bg-surface-container-high rounded-lg text-on-surface-variant transition-ink-colors">
-            <span className="material-symbols-outlined text-[18px]">drag_indicator</span>
-          </button>
+
         </div>
       </div>
     );
@@ -476,7 +477,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
                   testIdPrefix="overdue-reschedule"
                   triggerLabel={lang === 'zh' ? '全部顺延' : 'Reschedule all'}
                   onPick={(date) =>
-                    void onBatchReschedule(overdueTasks.map((task) => task.id), date)
+                    void onBatchReschedule(overdueTasks.filter(task => !task.readonlyProjection).map((task) => task.id), date)
                   }
                 />
               )}
@@ -555,6 +556,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
               data-testid="batch-delete"
               onClick={() => {
                 const ids = [...selectedIds];
+                if (!window.confirm(`将选中的 ${ids.length} 个任务移到回收站？`)) return;
                 setSelectedIds(new Set());
                 void onBatchDelete(ids);
               }}

@@ -1,4 +1,4 @@
-import { apiRequest, getRefreshToken, setRefreshToken, setToken } from './client'
+import { apiRequest, getApiBase, getToken, getRefreshToken, setRefreshToken, setToken } from './client'
 import { unregisterNativePush } from '../push/nativePush'
 
 export type BackendUser = {
@@ -239,19 +239,17 @@ export async function changePassword(oldPassword: string, newPassword: string) {
 }
 
 export async function logout() {
-  await unregisterNativePush()
-  try {
-    // 携带 refresh_token 让服务端撤销其 jti（旧后端忽略该字段，向后兼容）
-    const refresh = getRefreshToken()
-    await apiRequest('/auth/logout', {
-      method: 'POST',
-      body: JSON.stringify(refresh ? { refresh_token: refresh } : {}),
-    })
-  } catch {
-    /* ignore */
-  }
-  setToken(null)
+  const token = getToken()
+  const refresh = getRefreshToken()
+  const revoke = (path: string, init: RequestInit = {}) => fetch(getApiBase() + path, {
+    ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  })
+  const unregister = unregisterNativePush(revoke)
   setRefreshToken(null)
+  setToken(null)
+  await Promise.allSettled([unregister, revoke('/auth/logout', {
+    method: 'POST', body: JSON.stringify(refresh ? { refresh_token: refresh } : {}), keepalive: true,
+  })])
 }
 
 /** 根据输入自动识别邮箱 / 短信通道 */

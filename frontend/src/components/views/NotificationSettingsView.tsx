@@ -148,7 +148,7 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
     <div className="max-w-[1100px] mx-auto w-full pb-20 md:pb-8 space-y-6 animate-in fade-in duration-300">
       <div>
         <h1 className="text-3xl font-medium text-on-surface dark:text-on-surface  tabular-nums">
-          {zh ? '通知中心' : 'Notification Center'}
+          {zh ? '个人通知偏好' : 'Notification Center'}
         </h1>
         <p className="text-sm text-on-surface-variant mt-1">
           {zh ? '集中管理通知渠道、静音规则和个人 SMTP/LLM 配置。' : 'Manage notification channels, quiet hours, and personal SMTP/LLM settings.'}
@@ -189,7 +189,10 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
           <input type="checkbox" checked={wechatEnabled} disabled={!wechatBound || saving === 'wechat'} onChange={(e) => {
             const checked = e.target.checked;
             setWechatEnabled(checked);
-            void run('wechat', async () => { await putWechatSubscribePreference(checked); updateNotifications({ wechat: checked }); });
+            void run('wechat', async () => {
+              try { await putWechatSubscribePreference(checked); updateNotifications({ wechat: checked }); }
+              catch { setWechatEnabled(!checked); throw new Error('微信通知保存失败，已恢复原设置'); }
+            });
           }} className="w-5 h-5 accent-primary rounded disabled:opacity-40" />
         </label>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

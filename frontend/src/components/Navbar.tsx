@@ -19,6 +19,7 @@ interface NavbarProps {
   onOpenNewTask?: () => void;
   onOpenQuickAdd?: () => void;
   onOpenNotifications?: () => void;
+  onCreateProject?: () => void;
   onLogout?: () => void;
 }
 
@@ -36,7 +37,7 @@ const NavbarImpl: React.FC<NavbarProps> = ({
   onOpenNewTask,
   onOpenQuickAdd,
   onOpenNotifications,
-  onLogout,
+  onLogout, onCreateProject,
 }) => {
   const t = getT(lang);
   const toast = useToast();
@@ -58,6 +59,7 @@ const NavbarImpl: React.FC<NavbarProps> = ({
           {/* Project Selector Dropdown */}
           <div className="relative group hidden sm:block">
             <button
+              aria-label={currentProject.name} aria-expanded={showProjectDropdown}
               onClick={() => setShowProjectDropdown(!showProjectDropdown)}
               className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-surface-container dark:hover:bg-surface-container-high transition-ink-colors border border-transparent hover:border-outline-variant"
             >
@@ -76,6 +78,7 @@ const NavbarImpl: React.FC<NavbarProps> = ({
                   {t.projectSpace}
                 </div>
                 <div className="space-y-1 max-h-[min(60vh,28rem)] overflow-y-auto overscroll-contain pr-1" data-testid="project-menu-scroll">
+                  <button type="button" className="w-full py-2 px-3 text-left font-medium text-primary" onClick={() => { setShowProjectDropdown(false); onCreateProject?.(); }}>+ 新建项目</button>
                   {projects.map((proj) => (
                     <button
                       key={proj.id}
@@ -292,10 +295,7 @@ const NavbarImpl: React.FC<NavbarProps> = ({
                 <span>{lang === 'zh' ? '看板卡片拖拽' : 'Kanban Card Drag'}</span>
                 <span className="text-xs text-primary font-medium tabular-nums">{lang === 'zh' ? '支持直接按住拖移' : 'Drag & drop supported'}</span>
               </div>
-              <div className="p-3 bg-surface-container-lowest dark:bg-surface-container rounded-xl flex justify-between items-center">
-                <span>{lang === 'zh' ? '双语一键切换' : 'Bilingual Toggle'}</span>
-                <span className="text-xs font-medium tabular-nums">EN / 中文</span>
-              </div>
+
             </div>
             <button
               onClick={() => setShowHelpModal(false)}

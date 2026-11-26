@@ -77,8 +77,6 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
   useEffect(() => {
     if (isInviteOnly && !inviteToken && mode === 'register') {
       setMode('login')
-    } else if (inviteToken && mode !== 'register') {
-      setMode('register')
     }
   }, [isInviteOnly, inviteToken])
 
@@ -99,6 +97,8 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
   const resetCd = useCountdown()
 
   // register
+  const [realName, setRealName] = useState('')
+  const [sendingCode, setSendingCode] = useState(false)
   const [regUsername, setRegUsername] = useState('')
   const [regEmail, setRegEmail] = useState('')
   const [regEmailCode, setRegEmailCode] = useState('')
@@ -147,12 +147,14 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
   }
 
   async function sendResetVerifyCode() {
+    if (sendingCode) return
     clearMsgs()
     const ch = detectChannel(resetTarget)
     if (!ch) {
       setError(zh ? '请输入注册时使用的邮箱或手机号' : 'Enter your registered email or phone')
       return
     }
+    setSendingCode(true)
     try {
       const res = await sendResetCode(ch, resetTarget.trim())
       resetCd.start(res.cooldown_seconds || 60)
@@ -167,7 +169,7 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
       )
     } catch (err) {
       setError(err instanceof ApiError ? err.message : zh ? '发送失败' : 'Send failed')
-    }
+    } finally { setSendingCode(false) }
   }
 
   async function handleResetPassword(e: React.FormEvent) {
@@ -205,12 +207,14 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
 
   async function sendLoginVerifyCode() {
     if (!passwordAllowed) return
+    if (sendingCode) return
     clearMsgs()
     const ch = detectChannel(loginTarget)
     if (!ch) {
       setError(zh ? '请输入已注册的邮箱或手机号' : 'Enter registered email or phone')
       return
     }
+    setSendingCode(true)
     try {
       const res = await sendLoginCode(ch, loginTarget.trim())
       loginCd.start(res.cooldown_seconds || 60)
@@ -225,10 +229,11 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
       )
     } catch (err) {
       setError(err instanceof ApiError ? err.message : zh ? '发送失败' : 'Send failed')
-    }
+    } finally { setSendingCode(false) }
   }
 
   async function sendRegCode(channel: 'email' | 'sms') {
+    if (sendingCode) return
     clearMsgs()
     const target = channel === 'email' ? regEmail.trim() : regPhone.trim()
     if (!target) {
@@ -243,6 +248,7 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
       )
       return
     }
+    setSendingCode(true)
     try {
       const res = await sendRegisterCode(channel, target, inviteToken || undefined)
       if (channel === 'email') emailCd.start(res.cooldown_seconds || 60)
@@ -258,7 +264,7 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
       )
     } catch (err) {
       setError(err instanceof ApiError ? err.message : zh ? '发送失败' : 'Send failed')
-    }
+    } finally { setSendingCode(false) }
   }
 
   async function handleRegister(e: React.FormEvent) {
@@ -281,7 +287,7 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
         email_code: regEmailCode.trim(),
         phone: regPhone.trim() || undefined,
         phone_code: regPhoneCode.trim() || undefined,
-        nickname: regUsername.trim(),
+        nickname: realName.trim() || regUsername.trim(),
         invite_token: inviteToken || undefined,
       })
       if (payload?.project_id) {
@@ -431,7 +437,7 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
                       />
                       <button
                         type="button"
-                        disabled={resetCd.countdown > 0}
+                        disabled={sendingCode || resetCd.countdown > 0}
                         onClick={() => void sendResetVerifyCode()}
                         className="px-3 rounded-lg border border-outline-variant/50 text-xs font-medium text-primary disabled:opacity-40 cursor-pointer whitespace-nowrap tabular-nums"
                       >
@@ -484,7 +490,7 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
                       />
                       <button
                         type="button"
-                        disabled={loginCd.countdown > 0}
+                        disabled={sendingCode || loginCd.countdown > 0}
                         onClick={() => void sendLoginVerifyCode()}
                         className="px-3 rounded-lg border border-outline-variant/50 text-xs font-medium text-primary disabled:opacity-40 cursor-pointer whitespace-nowrap tabular-nums"
                       >
@@ -551,6 +557,9 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
                     maxLength={50}
                   />
                 </label>
+                <label className="block text-sm font-medium">姓名
+                  <input className="w-full rounded-lg border p-3" autoComplete="name" value={realName} maxLength={100} onChange={e => setRealName(e.target.value)} placeholder="同事看到的姓名" />
+                </label>
                 <label className="block text-sm">
                   <span className="text-on-surface-variant font-medium tabular-nums">
                     {zh ? '邮箱 *' : 'Email *'}
@@ -579,7 +588,7 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
                     />
                     <button
                       type="button"
-                      disabled={emailCd.countdown > 0}
+                      disabled={sendingCode || emailCd.countdown > 0}
                       onClick={() => void sendRegCode('email')}
                       className="px-3 rounded-lg border border-outline-variant/50 text-xs font-medium text-primary disabled:opacity-40 cursor-pointer whitespace-nowrap tabular-nums"
                     >
@@ -617,7 +626,7 @@ export function LoginGate({ onLoggedIn, lang = 'zh', registrationConfig }: Props
                       />
                       <button
                         type="button"
-                        disabled={phoneCd.countdown > 0}
+                        disabled={sendingCode || phoneCd.countdown > 0}
                         onClick={() => void sendRegCode('sms')}
                         className="px-3 rounded-lg border border-outline-variant/50 text-xs font-medium text-primary disabled:opacity-40 cursor-pointer whitespace-nowrap tabular-nums"
                       >

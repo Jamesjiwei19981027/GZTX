@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { UserProfile, Project } from '../../../types';
 import {
   getProjectWiki,
+  updateWikiDraft, deleteWikiDraft,
   generateWikiDraft,
   publishWikiDraft,
   ProjectWikiCatalog,
@@ -158,7 +159,7 @@ export const MobileWikiScreens: React.FC<MobileWikiScreensProps> = ({
             }}
             onSavedDraft={async () => {
               setEditingDraft(null);
-              showToast('草稿已保存');
+              showToast('草稿列表已更新');
               await loadWiki();
             }}
             onOpenEvidencePackage={onOpenEvidencePackage}
@@ -410,13 +411,23 @@ const WikiDraftEditorScreen: React.FC<WikiDraftEditorScreenProps> = ({
   const [title, setTitle] = useState(draft.title || '');
   const [bodyText, setBodyText] = useState(
     draft.body_text ||
-      '本阶段完成任务与汇报链路联调。移动端页面正在审核，材料引用详见下方。',
+      '',
   );
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const facts = draft.meta?.facts || [];
 
+  const handleSave = async (remove = false) => {
+    if (publishing || (!remove && !title.trim()) || (remove && !window.confirm('删除这份知识草稿？'))) return;
+    setPublishing(true); setError(null);
+    try {
+      if (remove) await deleteWikiDraft(projectId, draft.id);
+      else await updateWikiDraft(projectId, draft.id, title, bodyText);
+      onSavedDraft();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败，请重试'); }
+    finally { setPublishing(false); }
+  };
   const handlePublish = async () => {
     if (!canPublish) {
       setError('仅有项目知识 管理权限的人员可以发布正式版本');
@@ -425,6 +436,7 @@ const WikiDraftEditorScreen: React.FC<WikiDraftEditorScreenProps> = ({
     setPublishing(true);
     setError(null);
     try {
+      if (title !== draft.title || bodyText !== (draft.body_text || '')) await updateWikiDraft(projectId, draft.id, title, bodyText);
       await publishWikiDraft(projectId, draft.id);
       onPublished();
     } catch (err: unknown) {
@@ -522,7 +534,7 @@ const WikiDraftEditorScreen: React.FC<WikiDraftEditorScreenProps> = ({
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={onSavedDraft}
+            disabled={publishing || !title.trim()} onClick={() => void handleSave()}
             className="min-h-[48px] rounded-lg border border-outline-variant dark:border-outline-variant bg-surface-container-lowest dark:bg-surface-container-lowest text-on-surface dark:text-outline font-medium text-xs flex items-center justify-center active:bg-surface cursor-pointer tabular-nums"
           >
             保存草稿
@@ -542,8 +554,9 @@ const WikiDraftEditorScreen: React.FC<WikiDraftEditorScreenProps> = ({
           onClick={onBack}
           className="w-full min-h-[40px] text-outline text-xs font-medium flex items-center justify-center active:opacity-60 cursor-pointer tabular-nums"
         >
-          返回已发布版本
+          返回草稿列表
         </button>
+        <button disabled={publishing} onClick={() => void handleSave(true)}>删除草稿</button>
       </div>
     </div>
   );

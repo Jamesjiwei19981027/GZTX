@@ -106,7 +106,7 @@ export function getAiDeliveryStatus(report?: AgentReport | null) {
       confirmed: false,
       statusText: '状态暂不可确认',
       badgeClass: 'text-slate-500 bg-slate-100 dark:bg-slate-800',
-      description: '暂无独立 AI 处理回执，以直属领导与人轴状态为准 (G01)',
+      description: '暂无独立 AI 处理回执，以直属领导与人轴状态为准',
     },
     // 汇总状态
     rollupStatus: report?.status === 'aggregated' ? '已纳入项目汇总' : '等待汇总',
@@ -120,25 +120,29 @@ export function getAiDeliveryStatus(report?: AgentReport | null) {
 export interface LocalDraft {
   summary: string;
   draftReportId?: number | null;
+  draftVersion?: number;
   updatedAt: string;
   projectId: number;
   userId: string;
 }
 
-export function getDraftStorageKey(userId: string | number, projectId: string | number): string {
-  return `wt_ai_report_draft_${userId}_${projectId}`;
+export function getDraftStorageKey(userId: string | number, projectId: string | number, reportId?: number | null): string {
+  const suffix = reportId ? ':report:' + reportId : '';
+  return `wt_ai_report_draft_${userId}_${projectId}` + suffix;
 }
 
 export function saveLocalDraft(
   userId: string | number,
   projectId: string | number,
-  draft: { summary: string; draftReportId?: number | null },
+  draft: { summary: string; draftReportId?: number | null; draftVersion?: number },
+  reportId?: number | null,
 ): void {
   try {
-    const key = getDraftStorageKey(userId, projectId);
+    const key = getDraftStorageKey(userId, projectId, reportId);
     const data: LocalDraft = {
       summary: draft.summary,
       draftReportId: draft.draftReportId,
+      draftVersion: draft.draftVersion,
       updatedAt: new Date().toISOString(),
       projectId: Number(projectId),
       userId: String(userId),
@@ -152,9 +156,10 @@ export function saveLocalDraft(
 export function loadLocalDraft(
   userId: string | number,
   projectId: string | number,
+  reportId?: number | null,
 ): LocalDraft | null {
   try {
-    const key = getDraftStorageKey(userId, projectId);
+    const key = getDraftStorageKey(userId, projectId, reportId);
     const raw = localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LocalDraft;
@@ -168,9 +173,9 @@ export function loadLocalDraft(
   }
 }
 
-export function clearLocalDraft(userId: string | number, projectId: string | number): void {
+export function clearLocalDraft(userId: string | number, projectId: string | number, reportId?: number | null): void {
   try {
-    const key = getDraftStorageKey(userId, projectId);
+    const key = getDraftStorageKey(userId, projectId, reportId);
     localStorage.removeItem(key);
   } catch (err) {
     console.warn('clearLocalDraft failed', err);

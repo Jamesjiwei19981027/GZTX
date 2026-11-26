@@ -72,6 +72,7 @@ export const REGISTERED_SCREENS: Record<MobileTab, ReadonlySet<string>> = {
     'axis-root',
     'axis-node-detail',
     'axis-person-detail',
+    'axis-comparison',
     'axis-edit-responsibility',
     'record-progress',
     'axis-evidence-detail',

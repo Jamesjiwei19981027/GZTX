@@ -54,7 +54,7 @@ try {
       await tap(page.getByRole('button', { name: '项目列表', exact: true }));
       await tap(page.getByText('责任树联合调试', { exact: true }));
     } else {
-      await tap(page.getByRole('banner').getByRole('button').filter({ hasText: /全盘研发概览|责任树联合调试|跨项目角色联调/ }).first());
+      await tap(page.getByRole('banner').getByRole('button').filter({ hasText: /全部项目|责任树联合调试|跨项目角色联调/ }).first());
       await tap(page.getByRole('banner').getByRole('button').filter({ hasText: '责任树联合调试' }).last());
     }
     await tap(page.getByRole(mobile ? 'tab' : 'button', { name: '人轴', exact: true }));

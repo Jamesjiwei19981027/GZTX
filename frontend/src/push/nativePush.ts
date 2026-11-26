@@ -2,7 +2,7 @@ import { apiRequest } from '../api/client';
 
 type Extras = Record<string, unknown>;
 type Request = (path: string, init?: RequestInit) => Promise<unknown>;
-let unregisterSession: (() => Promise<void>) | undefined;
+let unregisterSession: ((cleanupRequest?: Request) => Promise<void>) | undefined;
 let notification: Extras | undefined;
 let openNotification: ((extras: Extras) => void) | undefined;
 let sequence = 0;
@@ -58,12 +58,12 @@ export function bindNativePushSession(request: Request = apiRequest) {
       if (active) send('pushSession', { enabled: (status as { enabled?: boolean })?.enabled === true });
     } catch { if (active) send('pushSession', { enabled: false }); }
   };
-  const unregister = async () => {
+  const unregister = async (cleanupRequest = request) => {
     active = false;
     notification = undefined;
     send('pushSession', { enabled: false });
     await writes;
-    try { if (rid) await boundedRequest(request, `/push/devices/${encodeURIComponent(rid)}`, { method: 'DELETE' }); }
+    try { if (rid) await boundedRequest(cleanupRequest, `/push/devices/${encodeURIComponent(rid)}`, { method: 'DELETE' }); }
     catch { /* 本机仍停止推送；不阻碍登出。 */ }
   };
   unregisterSession = unregister;
@@ -84,4 +84,4 @@ export function bindNativePushSession(request: Request = apiRequest) {
   };
 }
 
-export async function unregisterNativePush() { await unregisterSession?.(); }
+export async function unregisterNativePush(cleanupRequest?: Request) { await unregisterSession?.(cleanupRequest); }

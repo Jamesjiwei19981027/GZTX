@@ -1,3 +1,4 @@
+import { getMyPermissions } from '../api/shell';
 import { AuditPermissions } from '../features/audits/AuditPermissions';
 import React, { useEffect, useState } from 'react';
 import { getProject, type BackendProject } from '../api/backend';
@@ -37,7 +38,7 @@ const DEFAULT_POLICY: Omit<ReportPolicySettings, 'id'> = {
 };
 
 /** 电脑端「项目设置」：改名、换负责人、归档 / 取消归档、汇报策略。 */
-export const ProjectSettingsModal: React.FC<Props> = ({ projectId, canManage, members, onClose, onChanged }) => {
+export const ProjectSettingsModal: React.FC<Props> = ({ projectId, canManage: allowed, members, onClose, onChanged }) => {
   const [project, setProject] = useState<BackendProject | null>(null);
   const [name, setName] = useState('');
   const [pmId, setPmId] = useState('');
@@ -46,10 +47,14 @@ export const ProjectSettingsModal: React.FC<Props> = ({ projectId, canManage, me
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
+  const [verifiedFor, setVerifiedFor] = useState<number | null>(null);
+  const canManage = allowed && verifiedFor === projectId;
   const archived = project?.status === 'archived';
 
   useEffect(() => {
     let cancelled = false;
+    setVerifiedFor(null);
+    void getMyPermissions(projectId).then(perms => { if (!cancelled && (perms.is_pm || perms.is_superadmin)) setVerifiedFor(projectId); }).catch(() => undefined);
     void Promise.all([getProject(projectId), listProjectReportPolicies(projectId).catch(() => ({ items: [] }))])
       .then(([p, pol]) => {
         if (cancelled) return;
@@ -75,6 +80,7 @@ export const ProjectSettingsModal: React.FC<Props> = ({ projectId, canManage, me
   }, [projectId]);
 
   const run = async (job: () => Promise<unknown>, okText: string, refresh = true) => {
+    if (!canManage || busy) return;
     setBusy(true);
     setNotice(null);
     try {
@@ -95,6 +101,7 @@ export const ProjectSettingsModal: React.FC<Props> = ({ projectId, canManage, me
   };
 
   const saveInfo = () => {
+    if (!name.trim()) { setNotice({ tone: 'error', text: '请输入项目名称' }); return; }
     const body: { name?: string; pm_user_id?: number } = {};
     if (name.trim() && name.trim() !== project?.name) body.name = name.trim();
     if (pmId && Number(pmId) !== project?.pm_user_id) body.pm_user_id = Number(pmId);
@@ -144,7 +151,7 @@ export const ProjectSettingsModal: React.FC<Props> = ({ projectId, canManage, me
           </div>
         )}
 
-        <CardTemplateEntry projectId={projectId} disabled={archived || busy} onChanged={onChanged} />
+        <CardTemplateEntry projectId={projectId} disabled={!canManage || archived || busy} onChanged={onChanged} />
         <section className="space-y-3">
           <div>
             <label className={label} htmlFor="ps-name">项目名称</label>
@@ -219,7 +226,7 @@ export const ProjectSettingsModal: React.FC<Props> = ({ projectId, canManage, me
           </div>
         </section>
 
-        <AuditPermissions key={projectId} projectId={projectId} disabled={archived || busy} />
+        <AuditPermissions key={projectId} projectId={projectId} disabled={!canManage || archived || busy} />
         {canManage && (
           <section className="space-y-2 border-t border-outline-variant/30 pt-4">
             <h4 className="text-sm font-medium text-error tabular-nums">归档</h4>

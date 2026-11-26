@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Language } from '../../types';
-import { listTrashTasks, restoreTask } from '../../api/backend';
+import { emptyTrash, listTrashTasks, purgeTrashTask, restoreTask } from '../../api/backend';
 import type { BackendTask } from '../../api/backend';
 import { toLocalDateString } from '../../utils/datetime';
 import { useToast } from '../toast/ToastProvider';
@@ -30,6 +30,7 @@ export const TrashView: React.FC<TrashViewProps> = ({ lang, onRestored }) => {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<number | null>(null);
+  const [emptying, setEmptying] = useState(false);
 
   const load = useCallback(async (targetPage: number) => {
     setLoading(true);
@@ -54,8 +55,7 @@ export const TrashView: React.FC<TrashViewProps> = ({ lang, onRestored }) => {
     setRestoringId(task.id);
     try {
       const restored = await restoreTask(task.id);
-      setItems((prev) => prev.filter((item) => item.id !== task.id));
-      setTotal((prev) => Math.max(0, prev - 1));
+      await load(Math.min(page, Math.max(1, Math.ceil((total - 1) / PAGE_SIZE))));
       onRestored(restored);
       toast.success(
         lang === 'zh' ? `已恢复「${task.title}」` : `Restored "${task.title}"`,
@@ -67,20 +67,75 @@ export const TrashView: React.FC<TrashViewProps> = ({ lang, onRestored }) => {
     }
   };
 
+  const handlePurge = async (task: BackendTask) => {
+    const ok = window.confirm(
+      lang === 'zh'
+        ? `确定彻底删除「${task.title}」吗？删除后将无法恢复。`
+        : `Permanently delete "${task.title}"? This cannot be undone.`,
+    );
+    if (!ok) return;
+    setRestoringId(task.id);
+    try {
+      await purgeTrashTask(task.id);
+      await load(Math.min(page, Math.max(1, Math.ceil((total - 1) / PAGE_SIZE))));
+      toast.success(lang === 'zh' ? `已彻底删除「${task.title}」` : `Deleted "${task.title}"`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : (lang === 'zh' ? '彻底删除失败' : 'Delete failed'));
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  const handleEmptyTrash = async () => {
+    const ok = window.confirm(
+      lang === 'zh'
+        ? `确定清空回收站中的全部 ${total} 条任务吗？此操作不可恢复。`
+        : `Permanently delete all ${total} tasks in Trash? This cannot be undone.`,
+    );
+    if (!ok) return;
+    setEmptying(true);
+    try {
+      const res = await emptyTrash();
+      await load(1);
+      toast.success(
+        lang === 'zh' ? `已清空回收站（${res.deleted_count} 条）` : `Emptied trash (${res.deleted_count})`,
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : (lang === 'zh' ? '清空回收站失败' : 'Empty trash failed'));
+    } finally {
+      setEmptying(false);
+    }
+  };
+
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="max-w-[1000px] mx-auto w-full pb-20 md:pb-8 animate-in fade-in duration-300">
-      <div className="mb-6">
-        <h1 className="text-3xl font-medium text-on-surface dark:text-on-surface  flex items-center gap-2 tabular-nums">
-          <span className="material-symbols-outlined text-inherit text-[18px]">delete</span>
-          <span>{lang === 'zh' ? '回收站' : 'Trash'}</span>
-        </h1>
-        <p className="text-sm text-on-surface-variant mt-1">
-          {lang === 'zh'
-            ? '已删除的任务保留在这里，30 天后自动清除；点击「恢复」可放回任务列表。'
-            : 'Deleted tasks stay here and are purged automatically after 30 days.'}
-        </p>
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-medium text-on-surface dark:text-on-surface  flex items-center gap-2 tabular-nums">
+            <span className="material-symbols-outlined text-inherit text-[18px]">delete</span>
+            <span>{lang === 'zh' ? '回收站' : 'Trash'}</span>
+          </h1>
+          <p className="text-sm text-on-surface-variant mt-1">
+            {lang === 'zh'
+              ? '已删除的任务保留在这里，30 天后自动清除；点击「恢复」可放回任务列表。'
+              : 'Deleted tasks stay here and are purged automatically after 30 days.'}
+          </p>
+        </div>
+        {total > 0 && (
+          <button
+            type="button"
+            data-testid="trash-empty"
+            disabled={emptying || loading || restoringId !== null}
+            onClick={() => void handleEmptyTrash()}
+            className="shrink-0 px-3.5 py-2 rounded-lg border border-error/40 text-error text-xs font-medium hover:bg-error/10 transition-ink-colors disabled:opacity-50"
+          >
+            {emptying
+              ? lang === 'zh' ? '清空中…' : 'Emptying…'
+              : lang === 'zh' ? '清空回收站' : 'Empty Trash'}
+          </button>
+        )}
       </div>
 
       {loadError && (
@@ -135,19 +190,30 @@ export const TrashView: React.FC<TrashViewProps> = ({ lang, onRestored }) => {
                   </span>
                 </div>
               </div>
-              <button
-                data-testid="trash-restore"
-                disabled={restoringId === task.id}
-                onClick={() => void handleRestore(task)}
-                className="shrink-0 flex items-center gap-2 px-4 py-2 rounded-lg bg-primary/10 text-primary text-xs font-medium hover:bg-primary/20 transition-ink-colors disabled:opacity-50 tabular-nums"
-              >
-                <span className="material-symbols-outlined text-[18px]">restore_from_trash</span>
-                <span>
-                  {restoringId === task.id
-                    ? lang === 'zh' ? '恢复中…' : 'Restoring…'
-                    : lang === 'zh' ? '恢复' : 'Restore'}
-                </span>
-              </button>
+              <div className="shrink-0 flex items-center gap-2">
+                <button
+                  data-testid="trash-restore"
+                  disabled={restoringId !== null || emptying || loading}
+                  onClick={() => void handleRestore(task)}
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary/10 text-primary text-xs font-medium hover:bg-primary/20 transition-ink-colors disabled:opacity-50 tabular-nums"
+                >
+                  <span className="material-symbols-outlined text-[18px]">restore_from_trash</span>
+                  <span>
+                    {restoringId === task.id
+                      ? lang === 'zh' ? '处理中…' : 'Working…'
+                      : lang === 'zh' ? '恢复' : 'Restore'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="trash-purge"
+                  disabled={restoringId !== null || emptying || loading}
+                  onClick={() => void handlePurge(task)}
+                  className="px-3 py-2 rounded-lg border border-outline-variant text-error text-xs font-medium hover:bg-error/10 transition-ink-colors disabled:opacity-50"
+                >
+                  {lang === 'zh' ? '彻底删除' : 'Delete'}
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -156,7 +222,7 @@ export const TrashView: React.FC<TrashViewProps> = ({ lang, onRestored }) => {
       {totalPages > 1 && (
         <div className="flex items-center justify-center gap-3 mt-6 text-sm text-on-surface-variant">
           <button
-            disabled={page <= 1 || loading}
+            disabled={page <= 1 || loading || restoringId !== null}
             onClick={() => void load(page - 1)}
             className="px-3 py-2 rounded-lg border border-outline-variant text-xs font-medium disabled:opacity-40 hover:bg-surface-container tabular-nums"
           >
@@ -166,7 +232,7 @@ export const TrashView: React.FC<TrashViewProps> = ({ lang, onRestored }) => {
             {page} / {totalPages}
           </span>
           <button
-            disabled={page >= totalPages || loading}
+            disabled={page >= totalPages || loading || restoringId !== null}
             onClick={() => void load(page + 1)}
             className="px-3 py-2 rounded-lg border border-outline-variant text-xs font-medium disabled:opacity-40 hover:bg-surface-container tabular-nums"
           >

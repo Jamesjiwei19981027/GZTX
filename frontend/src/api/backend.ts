@@ -31,6 +31,9 @@ export async function downloadTasksIcs(): Promise<void> {
 
 /** 后端任务：status 0待办 1进行中 2完成；priority 0低 1中 2高 */
 export type BackendTask = {
+  linked_readonly?: boolean
+  reminders?: TaskReminder[]
+  attachments?: BackendAttachment[]
   id: number
   title: string
   description?: string
@@ -60,6 +63,33 @@ export type BackendTask = {
   checklist?: BackendChecklistItem[] | null
   is_deleted?: boolean
   deleted_at?: string | null
+}
+
+export type TaskReminder = {
+  remind_at: string
+  remind_type: number
+  notify_channels?: string | null
+}
+
+export type BatchTaskResult = {
+  completed_count?: number
+  updated_count?: number
+  deleted_count?: number
+  successful_ids?: number[]
+  applied_ids?: number[]
+  updated_ids?: number[]
+  completed_ids?: number[]
+  deleted_ids?: number[]
+  successful_task_ids?: number[]
+  success_task_ids?: number[]
+  success_ids?: number[]
+  completed_task_ids?: number[]
+  updated_task_ids?: number[]
+  deleted_task_ids?: number[]
+  skipped_task_ids?: number[]
+  skipped_readonly?: number
+  skipped_reasons?: Record<string, string> | {task_id: number; reason: string}[]
+  skipped?: {task_id: number; reason: string}[]
 }
 
 export type BackendChecklistItem = {
@@ -179,9 +209,13 @@ export async function listTasks(params?: { page?: number; page_size?: number; se
   return apiRequest<{ items: BackendTask[]; total: number }>(`/tasks?${q}`)
 }
 
-export async function listProjectTasks(projectId: number, params?: {page?:number;page_size?:number}) {
+export async function listProjectTasks(projectId: number, params?: {page?:number;page_size?:number}, signal?: AbortSignal) {
   const q = new URLSearchParams({page:String(params?.page ?? 1),page_size:String(params?.page_size ?? 100)});
-  return apiRequest<{items:BackendTask[];total:number}>(`/projects/${projectId}/tasks?${q}`);
+  return apiRequest<{items:BackendTask[];total:number}>(`/projects/${projectId}/tasks?${q}`, {signal});
+}
+
+export function getTask(taskId: number) {
+  return apiRequest<BackendTask>(`/tasks/${taskId}`)
 }
 
 export async function createTask(body: {
@@ -206,6 +240,7 @@ export async function createTask(body: {
   is_recurring?: boolean
   recurrence_rule?: string | null
   checklist?: BackendChecklistItem[]
+  reminders?: TaskReminder[]
 }) {
   return apiRequest<BackendTask>('/tasks', {
     method: 'POST',
@@ -262,7 +297,8 @@ export async function createTag(name: string) {
 }
 
 export async function listTaskAttachments(taskId: number) {
-  return apiRequest<BackendAttachment[]>(`/tasks/${taskId}/attachments`)
+  const result = await apiRequest<BackendAttachment[] | {items: BackendAttachment[]}>(`/tasks/${taskId}/attachments`)
+  return Array.isArray(result) ? result : result.items
 }
 
 export async function uploadTaskAttachment(taskId: number, file: File) {
@@ -290,6 +326,9 @@ export async function updateTask(
     origin: string
     linked_readonly: boolean
     assignee_user_ids: number[]
+    reminders: TaskReminder[]
+    is_recurring: boolean
+    recurrence_rule: string | null
     checklist: BackendChecklistItem[]
   }>,
 ) {
@@ -337,23 +376,37 @@ export async function restoreTask(id: number) {
   })
 }
 
+/** 永久删除回收站中的单条任务 */
+export async function purgeTrashTask(id: number) {
+  return apiRequest<{ id: number; deleted: boolean }>(`/tasks/trash/${id}`, {
+    method: 'DELETE',
+  })
+}
+
+/** 清空当前用户的回收站 */
+export async function emptyTrash() {
+  return apiRequest<{ deleted_count: number }>('/tasks/trash', {
+    method: 'DELETE',
+  })
+}
+
 /** 批量顺延：仅替换日期部分，保留原时刻 */
 export async function batchRescheduleTasks(taskIds: number[], dueDate: string) {
-  return apiRequest<{ updated_count: number; skipped_readonly?: number; skipped_task_ids?: number[] }>('/tasks/batch/reschedule', {
+  return apiRequest<BatchTaskResult>('/tasks/batch/reschedule', {
     method: 'PATCH',
-    body: JSON.stringify({ task_ids: taskIds, due_date: dueDate }),
+    body: JSON.stringify({ task_ids: taskIds, due_date: dueDate, tz_offset_minutes: -new Date().getTimezoneOffset() }),
   })
 }
 
 export async function batchCompleteTasks(taskIds: number[]) {
-  return apiRequest<{ completed_count?: number; updated_count?: number; skipped_task_ids?: number[] }>('/tasks/batch/complete', {
+  return apiRequest<BatchTaskResult>('/tasks/batch/complete', {
     method: 'PATCH',
     body: JSON.stringify({ task_ids: taskIds }),
   })
 }
 
 export async function batchDeleteTasks(taskIds: number[]) {
-  return apiRequest<{ deleted_count?: number }>('/tasks/batch', {
+  return apiRequest<BatchTaskResult>('/tasks/batch', {
     method: 'DELETE',
     body: JSON.stringify({ task_ids: taskIds }),
   })
@@ -375,6 +428,7 @@ export type BackendCompany = {
   name: string
   slug?: string
   status?: string
+  entitlement?: { valid_to?: string | null; features?: { project_tree?: boolean }; quotas?: { max_projects?: number } }
   my_membership?: {
     status?: string
     is_super_admin?: boolean
@@ -432,9 +486,9 @@ export async function getProject(projectId: number) {
   return apiRequest<BackendProject>(`/projects/${projectId}`)
 }
 
-export async function getProjectTree(projectId: number) {
+export async function getProjectTree(projectId: number, signal?: AbortSignal) {
   return apiRequest<{ project_id: number; nodes: BackendTreeNode[]; card_template_json?: import('../features/personCards/model').CardTemplate; can_edit_card_template?: boolean }>(
-    `/projects/${projectId}/tree?format=nested`,
+    `/projects/${projectId}/tree?format=nested`, { signal },
   )
 }
 
@@ -514,7 +568,7 @@ export function deletePersonNode(nodeId:number, options:{preview_token:string;ca
   return apiRequest<{id:number;is_deleted:boolean;revoked_user_ids:number[]}>(`/nodes/${nodeId}?${q}`,{method:'DELETE'});
 }
 
-export async function listNodeEvidence(nodeId: number) {
+export async function listNodeEvidence(nodeId: number, page = 1) {
   return apiRequest<{
     items: {
       id: number
@@ -530,12 +584,27 @@ export async function listNodeEvidence(nodeId: number) {
       files?: Array<{
         file_id: number
         original_name: string
+        download_url?: string
         mime_type?: string
         size_bytes?: number
         kind?: string
       }>
     }[]
-  }>(`/nodes/${nodeId}/evidence`)
+    total?: number
+    total_pages?: number
+  }>(`/nodes/${nodeId}/evidence?page=${page}&page_size=20`)
+}
+
+/** Older pending packages remain visible even after many newer submissions. */
+export async function listAllNodeEvidence(nodeId: number) {
+  const first = await listNodeEvidence(nodeId)
+  const rows = new Map(first.items.map(item => [item.id, item]))
+  const pages = first.total_pages ?? Math.ceil((first.total ?? first.items.length) / 20)
+  for (let page = 2; page <= pages; page++) {
+    const result = await listNodeEvidence(nodeId, page)
+    for (const item of result.items) rows.set(item.id, item)
+  }
+  return [...rows.values()]
 }
 
 export interface BackendEvidencePackage {
@@ -554,6 +623,7 @@ export interface BackendEvidencePackage {
   files?: Array<{
     file_id: number
     original_name: string
+    download_url?: string
     mime_type?: string
     size_bytes?: number
     kind?: string
@@ -577,6 +647,7 @@ export async function reviewEvidencePackage(
   packageId: number,
   body: {
     decision: 'adopted' | 'rejected'
+    force_overwrite?: boolean
     reason?: string
   },
 ): Promise<BackendEvidencePackage> {

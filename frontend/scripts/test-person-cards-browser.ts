@@ -4,18 +4,20 @@ import { createServer } from 'vite'
 import { mkdir } from 'node:fs/promises'
 import { createServer as createSocket } from 'node:net'
 
-// 同一前台进程持有临时 Vite，探测空闲端口，finally 关闭，不触碰既有服务。
-const socket = createSocket()
-await new Promise<void>(resolve => socket.listen(0, '127.0.0.1', resolve))
-const freePort = (socket.address() as { port: number }).port
-await new Promise<void>((resolve, reject) => socket.close(e => e ? reject(e) : resolve()))
-const server = await createServer({ server: { port: freePort, strictPort: true, host: '127.0.0.1', hmr: false } })
-await server.listen()
-await server.environments.client.depsOptimizer?.scanProcessing
-const port = (server.httpServer!.address() as { port: number }).port
-const base = 'http://127.0.0.1:' + port
+let base = process.env.PLAYWRIGHT_BASE_URL
+let server: Awaited<ReturnType<typeof createServer>> | undefined
+if (!base) {
+  const socket = createSocket()
+  await new Promise<void>(resolve => socket.listen(0, '127.0.0.1', resolve))
+  const port = (socket.address() as { port: number }).port
+  await new Promise<void>((resolve, reject) => socket.close(e => e ? reject(e) : resolve()))
+  server = await createServer({ server: { port, strictPort: true, host: '127.0.0.1', hmr: false } })
+  await server.listen()
+  await server.environments.client.depsOptimizer?.scanProcessing
+  base = 'http://127.0.0.1:' + port
+}
 const browser = await chromium.launch({ headless: true })
-await mkdir('../.tmp/featcard-browser', { recursive: true })
+await mkdir('test-results/person-cards', { recursive: true })
 try {
   for (const mobile of [false, true]) {
     const page = await browser.newPage({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 }, isMobile: mobile, hasTouch: mobile })
@@ -71,11 +73,15 @@ try {
     const tpl = page.getByRole('dialog', { name: '卡片模板' })
     await tpl.getByLabel('卡片密度', { exact: true }).selectOption('detailed')
     await expect(tpl.locator('.person-card-preview .density-detailed')).toBeVisible()
-    await page.screenshot({ path: `../.tmp/featcard-browser/${mobile ? 'mobile' : 'desktop'}-template.png` })
+    await page.screenshot({ path: `test-results/person-cards/${mobile ? 'mobile' : 'desktop'}-template.png` })
     await tpl.getByRole('button', { name: '保存', exact: true }).click()
     assert.equal((saved as any)?.density, 'detailed')
     await page.getByRole('button', { name: '编辑卡片', exact: true }).click()
     await page.getByRole('button', { name: '恢复为项目默认', exact: true }).click()
+    await page.getByRole('button', { name: '撤销恢复', exact: true }).click()
+    await expect(page.getByLabel('标签1', { exact: true })).toHaveValue('交付')
+    await page.getByRole('button', { name: '恢复为项目默认', exact: true }).click()
+    await page.getByRole('button', { name: '保存', exact: true }).click()
     assert.deepEqual(saved, {})
     await expect(page.getByTestId('actual-card')).toContainText('设计师')
     assert.deepEqual(errors, [])
@@ -105,5 +111,5 @@ try {
     console.log(`person card integrated ${mobile ? 'mobile' : 'desktop'} axis: loading, render and display settings passed`)
     await integrated.close()
   }
-} finally { await browser.close(); await server.close() }
+} finally { await browser.close(); await server?.close() }
 

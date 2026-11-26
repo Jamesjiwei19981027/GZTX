@@ -95,7 +95,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         subtasks: [],
         projectId,
         progress: 0,
-        ...(syntax.tag ? { tag: syntax.tag } : {}),
+        tagNames: syntax.tags,
       });
       if (ok) {
         setText('');

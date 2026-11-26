@@ -15,9 +15,9 @@ export interface RecordProgressSuggestResponse {
   source: 'llm' | 'rule';
 }
 
-export async function suggestRecordProgress(body: RecordProgressSuggestRequest): Promise<RecordProgressSuggestResponse> {
+export async function suggestRecordProgress(body: RecordProgressSuggestRequest, signal?: AbortSignal): Promise<RecordProgressSuggestResponse> {
   return apiRequest<RecordProgressSuggestResponse>('/record-progress/suggest', {
-    method: 'POST',
+    method: 'POST', signal,
     body: JSON.stringify(body),
   });
 }
@@ -50,6 +50,7 @@ export async function saveRecordProgress(
   input: RecordProgressSaveInput,
   deps: RecordProgressSaveDeps,
 ): Promise<string> {
+  if (!(input.companyId > 0 && input.projectId > 0)) throw new Error('请选择有效的公司与项目');
   const text = input.text.trim();
   if (target === 'report_draft') {
     await deps.saveReportDraft(input.projectId, text, input.fileIds);

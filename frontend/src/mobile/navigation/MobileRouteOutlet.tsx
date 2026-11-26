@@ -1,3 +1,4 @@
+import { useProjectTaskList } from '../../utils/projectTasks';
 import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { WorkContactsPage } from '../../components/WorkContactsPage';
 const PersonalKnowledgeSpace = React.lazy(() =>
@@ -31,6 +32,9 @@ import { ManagerReportInbox } from '../features/reports/ManagerReportInbox';
 import { ProjectReportScreen } from '../features/reports/ProjectReportScreen';
 import { LeadershipReportScreen } from '../features/reports/LeadershipReportScreen';
 import { MobileAxisScreens } from '../features/people-axis/MobileAxisScreens';
+import { resolveNotificationScope } from '../../utils/notificationText';
+import { getTask } from '../../api/backend';
+import { mapTask as mapNotificationTask } from '../../api/mappers';
 import { MobileEvidenceScreens } from '../features/people-axis/MobileEvidenceScreens';
 import { RecordProgressScreen } from '../features/progress/RecordProgressScreen';
 import { MobileWikiScreens } from '../features/wiki/MobileWikiScreens';
@@ -125,6 +129,9 @@ export interface MobileRouteOutletSharedProps {
   projects: Project[];
   currentProject: Project;
   onSelectProject: (p: Project) => void;
+  onProjectCreated?: (p: Project) => void;
+  onCompanyJoined?: (companyId: number) => Promise<void>;
+  onRequirePhoneVerify?: () => void;
   activities: Activity[];
   settings: AppSettings;
   companyId: number | string | null;
@@ -170,13 +177,17 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
   }, [props.tasks]);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [sourceDraft,setSourceDraft] = useState<{title:string;description:string;sourceChannel:string}>();
+  const convertMessageDraft = (draft: NonNullable<typeof sourceDraft>) => {
+    setSourceDraft(draft); setNewTaskDate(undefined); setNewTaskStatus('To Do'); setEditingTask(null); setIsNewTaskOpen(true);
+  };
   const [newTaskDate, setNewTaskDate] = useState<string>();
   const [newTaskStatus, setNewTaskStatus] = useState<Status>();
   const [calendarEditor, setCalendarEditor] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [isExtractChatOpen, setIsExtractChatOpen] = useState(false);
   const closeExtractChat = useCallback(() => setIsExtractChatOpen(false), []);
-  const [activeCall, setActiveCall] = useState<{ name: string; type: 'audio' | 'video'; conversationId?: number } | null>(null);
+
 
   const parsedCompanyId = props.companyId ? Number(props.companyId) : null;
   const projectMembersList: import('../../types').TeamMember[] = Array.isArray(props.projectMembers)
@@ -206,14 +217,14 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
   }, [inviteLandingProjectId]);
 
   const closeTaskEditor = useCallback(() => {
-    setIsNewTaskOpen(false); setEditingTask(null); setNewTaskDate(undefined);
+    setSourceDraft(undefined); setIsNewTaskOpen(false); setEditingTask(null); setNewTaskDate(undefined);
     setNewTaskStatus(undefined); setCalendarEditor(false); setDirty(false);
   }, [setDirty]);
   useEffect(() => {
     if (!isNewTaskOpen) return;
     openOverlay({ id: 'task-editor', type: 'sheet', onDismiss: closeTaskEditor });
-    return () => closeOverlay();
-  }, [isNewTaskOpen, openOverlay, closeOverlay, closeTaskEditor]);
+    return () => unregisterOverlay('task-editor');
+  }, [isNewTaskOpen, openOverlay, unregisterOverlay, closeTaskEditor]);
 
   useEffect(() => {
     if (!isExtractChatOpen) return;
@@ -222,6 +233,8 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
   }, [isExtractChatOpen, openOverlay, unregisterOverlay, closeExtractChat]);
 
   // 根据当前 activeRoute 确定页面渲染
+  const taskListProject = ['work-tasks', 'work-kanban'].includes(activeRoute.screen) ? activeRoute.params.projectId : undefined;
+  const projectList = useProjectTaskList(Number(taskListProject) > 0 ? taskListProject! : '', props.tasks);
   const renderScreenContent = () => {
     switch (activeRoute.screen.startsWith('ai-') ? 'assistant' : currentTab) {
       case 'work': {
@@ -235,14 +248,17 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
               currentUser={props.user}
               projects={props.projects}
               onBack={goBack}
-              onViewReports={() => push({ screen: 'ai-report-create', title: '我的汇报' })}
+              onViewReports={projectId => { const project = props.projects.find(item => item.id === projectId); if (project) props.onSelectProject(project); push({ tab: 'work', screen: 'ai-report-create', title: '我的汇报', params: { projectId } }); }}
             />
           );
         }
         if (activeRoute.screen === 'work-tasks' || activeRoute.screen === 'work-kanban') {
           const view = activeRoute.screen === 'work-tasks' ? 'tasks' : 'kanban';
           const scope = normalizeTaskWorkspaceScope(activeRoute.params.filter);
-          const tasks = filterTaskWorkspace(props.tasks, scope);
+          if (Number(taskListProject) > 0 && !projectList.tasks) return projectList.error
+            ? <MobileEmptyState title="项目任务载入失败" description={projectList.error} actionLabel="重试" onAction={projectList.retry} />
+            : <MobileLoadingState message="正在加载项目全部任务…" />;
+          const tasks = filterTaskWorkspace(projectList.tasks ?? props.tasks, scope);
           return <div className="flex flex-col h-full min-h-0">
             <TaskWorkspaceToolbar view={view} scope={scope} lang={lang}
               onViewChange={next => replace({ screen: next === 'tasks' ? 'work-tasks' : 'work-kanban', title: '任务管理', params: activeRoute.params })}
@@ -343,16 +359,9 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
             <MobileWorkspaceCreateScreen
               companyId={parsedCompanyId}
               onCreated={(created) => {
-                if (created.kind === 'project') {
-                  props.onSelectProject({
-                    id: String(created.id),
-                    name: created.name,
-                    description: '',
-                    color: '#0058BE',
-                    active: true,
-                  });
-                }
-                goBack();
+                const project = { id: String(created.id), name: created.name, description: '', color: '#0058BE', active: true };
+                (props.onProjectCreated ?? props.onSelectProject)(project);
+                replace({ screen: 'project-overview', title: project.name, params: { projectId: project.id } });
               }}
               onCancel={goBack}
               lang={lang}
@@ -362,10 +371,14 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
         if (activeRoute.screen === 'project-overview') {
           return (
             <MobileProjectOverviewScreen
+              key={activeRoute.params.projectId || props.currentProject.id}
               projectId={Number(activeRoute.params.projectId || props.currentProject.id)}
+              userId={String(props.user.id)} revision={props.tasks}
+              onNavigateToReports={() => push({tab: 'work', screen: 'ai-root', title:'汇报中心', params:{projectId:activeRoute.params.projectId || props.currentProject.id}})}
+              onCreateTask={() => { setEditingTask(null); setNewTaskDate(undefined); setNewTaskStatus('To Do'); setIsNewTaskOpen(true); }}
               onSelectTask={setDetailTask}
-              onNavigateToTasks={() => push({ screen: 'work-tasks', title: '我的待办' })}
-              onNavigateToKanban={() => push({ screen: 'work-kanban', title: '项目看板' })}
+              onNavigateToTasks={() => push({ screen: 'work-tasks', title: '项目任务', params: { projectId: String(activeRoute.params.projectId || props.currentProject.id), filter: 'all' } })}
+              onNavigateToKanban={() => push({ screen: 'work-kanban', title: '项目看板', params: {projectId: activeRoute.params.projectId || props.currentProject.id} })}
               onNavigateToAxis={() => {
                 const project = props.projects.find(p => p.id === String(activeRoute.params.projectId || props.currentProject.id));
                 if (project) props.onSelectProject(project);
@@ -405,13 +418,15 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
           return (
             <MobileInviteAcceptScreen
               initialToken={activeRoute.params.token}
+              onRequirePhoneVerify={props.onRequirePhoneVerify}
               onAccepted={async (res) => {
                 const isCurrentInvite = () => inviteOutletMounted.current && inviteNavigation.current.generation === inviteGeneration;
                 if (!isCurrentInvite()) return;
-                const project = await getProject(res.project_id).then(mapProject).catch(() => ({
-                  id: String(res.project_id), name: '受邀项目', description: '', color: '#0058BE', active: true,
-                }));
+                const detail = await getProject(res.project_id);
                 if (!isCurrentInvite()) return;
+                if (detail.company_id && detail.company_id !== parsedCompanyId) await props.onCompanyJoined?.(detail.company_id);
+                if (!isCurrentInvite()) return;
+                const project = mapProject(detail);
                 props.onSelectProject(project);
                 notifyProjectsChanged();
                 replace({ screen: 'project-overview', title: project.name, params: { projectId: String(res.project_id) } });
@@ -424,7 +439,7 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
 
         // 默认工作台根页 (05 员工工作台 / 06 管理者工作台)
         return (
-          <MobileWorkbenchScreen
+          <MobileWorkbenchScreen companyId={parsedCompanyId}
             user={props.user}
             tasks={props.tasks}
             projects={props.projects}
@@ -438,7 +453,7 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
             onOpenQuickAdd={() => setIsQuickAddOpen(true)}
             onOpenSearch={() => push({ screen: 'work-search', title: '全局搜索' })}
             onNavigateToTasks={() => push({ screen: 'work-tasks', title: '我的待办' })}
-            onNavigateToKanban={filter => push({ screen: 'work-kanban', title: '任务管理', params: { filter } })}
+            onNavigateToKanban={filter => push({ screen: 'work-kanban', title: '任务管理', params: { filter, projectId: props.currentProject.id === 'all' ? undefined : props.currentProject.id } })}
             onNavigateToCalendar={() => push({ screen: 'work-calendar', title: '日程日历' })}
             onNavigateToStatistics={() => push({ screen: 'work-statistics', title: '统计报表' })}
             onNavigateToAssistant={action => push({ tab: 'work', screen: action === 'progress' ? 'record-progress' : 'ai-root', title: action === 'progress' ? '记录进展' : '汇报' })}
@@ -473,7 +488,7 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
               currentUser={props.user}
               projects={props.projects}
               onBack={goBack}
-              onViewReports={() => push({ screen: 'ai-report-create', title: '我的汇报' })}
+              onViewReports={projectId => { const project = props.projects.find(item => item.id === projectId); if (project) props.onSelectProject(project); push({ tab: 'work', screen: 'ai-report-create', title: '我的汇报', params: { projectId } }); }}
             />
           );
         }
@@ -559,6 +574,11 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
 
         return (
           <MobileAxisScreens
+            initialNodeId={activeRoute.screen === 'axis-node-detail' ? activeRoute.params.nodeId : undefined}
+            comparisonNodeId={activeRoute.screen === 'axis-comparison' ? activeRoute.params.nodeId : undefined}
+            onViewComparison={(nodeId, projectId) => push({ tab: 'axis', screen: 'axis-comparison', params: { nodeId, projectId: String(projectId) } })}
+            onOpenPackage={(id, nodeId, projectId) => push({tab: 'axis', screen: 'axis-evidence-detail', params: {packageId: id, nodeId, projectId: String(projectId)}})}
+            onBackFromComparison={goBack}
             projectId={axisProjectId}
             projects={props.projects}
             currentProject={props.currentProject}
@@ -622,13 +642,14 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
               currentUser={props.user}
               projects={props.projects}
               onBack={goBack}
-              onViewReports={() => push({ screen: 'ai-report-create', title: '我的汇报' })}
+              onViewReports={projectId => { const project = props.projects.find(item => item.id === projectId); if (project) props.onSelectProject(project); push({ tab: 'work', screen: 'ai-report-create', title: '我的汇报', params: { projectId } }); }}
             />
           );
         }
         if (activeRoute.screen === 'ai-report-create') {
           return (
             <MyReportEditor
+              initialDraftReportId={Number(activeRoute.params.reportId) || null}
               projects={props.projects}
               onSelectProject={props.onSelectProject}
               user={props.user}
@@ -708,14 +729,14 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
         if (activeRoute.screen === 'messages-chat') {
           return (
             <MobileChatDetailScreen
+              key={`${parsedCompanyId}:${activeRoute.params.type}:${activeRoute.params.id}`}
               type={(activeRoute.params.type as 'channel' | 'direct') || 'channel'}
-              id={Number(activeRoute.params.id || 1)}
+              id={Number(activeRoute.params.id)}
               name={activeRoute.params.name || '项目聊天'}
               currentUserId={props.user.id}
               companyId={parsedCompanyId}
               onOpenProfile={() => push({ screen: 'messages-profile', params: activeRoute.params })}
-              onOpenCall={(targetName, callType, conversationId) => setActiveCall({ name: targetName, type: callType, conversationId })}
-              onConvertToTaskDraft={() => setIsNewTaskOpen(true)}
+              onConvertToTaskDraft={convertMessageDraft}
               onBack={goBack}
               lang={lang}
             />
@@ -725,7 +746,7 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
           return (
             <MobileConversationProfileScreen
               type={(activeRoute.params.type as 'channel' | 'direct') || 'channel'}
-              id={Number(activeRoute.params.id || 1)}
+              id={Number(activeRoute.params.id)}
               name={activeRoute.params.name || '会话资料'}
               onBack={goBack}
               lang={lang}
@@ -746,8 +767,21 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
         if (activeRoute.screen === 'messages-inbox' || activeRoute.screen === 'messages-notifications') {
           return (
             <MobileInboxScreen
+              onOpenTarget={async target => {
+                target = await resolveNotificationScope(target);
+                const project = props.projects.find(p => p.id === String(target.projectId));
+                if (target.projectId && !project) throw new Error('无法访问通知所属项目');
+                if (project) props.onSelectProject(project);
+                const projectId = project?.id;
+                if (target.taskId) {setDetailTask(mapNotificationTask(await getTask(target.taskId))); return;}
+                if (target.view === 'reports') {
+                  push({tab:'work', screen: target.reportId ? 'ai-report-detail' : 'ai-root', params:{ projectId, reportId: target.reportId?.toString() }});
+                } else {
+                  push({tab:'axis',screen: target.packageId ? 'axis-evidence-detail' : target.nodeId ? 'axis-node-detail' : 'axis-root', params:{projectId, packageId:target.packageId?.toString(), nodeId:target.nodeId?.toString()}});
+                }
+              }}
               companyId={parsedCompanyId}
-              onConvertToTaskDraft={() => setIsNewTaskOpen(true)}
+              onConvertToTaskDraft={convertMessageDraft}
               onBack={canGoBack ? goBack : undefined}
               lang={lang}
             />
@@ -798,14 +832,14 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
               currentUser={props.user}
               projects={props.projects}
               onBack={goBack}
-              onViewReports={() => push({ screen: 'ai-report-create', title: '我的汇报' })}
+              onViewReports={projectId => { const project = props.projects.find(item => item.id === projectId); if (project) props.onSelectProject(project); push({ tab: 'work', screen: 'ai-report-create', title: '我的汇报', params: { projectId } }); }}
             />
           );
         }
         if (activeRoute.screen === 'knowledge-chat') {
           return <MyAgentScreen user={props.user} currentProject={props.currentProject}
             projects={props.projects} onSelectProject={props.onSelectProject} companyId={props.companyId}
-            projectMembers={props.projectMembers} initialViewMode="chat" onBack={goBack} />;
+            contextNoteId={Number(activeRoute.params.contextNoteId) || undefined} projectMembers={props.projectMembers} initialViewMode="chat" onBack={goBack} />;
         }
         {
           return <PersonalKnowledgeSpace
@@ -816,7 +850,7 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
             currentProject={props.currentProject}
             onSelectProject={props.onSelectProject}
             onBack={canGoBack ? goBack : undefined}
-            onAskKnowledge={() => push({ screen: 'knowledge-chat', title: '知识助手' })}
+            onAskKnowledge={note => push({ screen: 'knowledge-chat', title: '知识助手', params: note ? {contextNoteId: String(note.id)} : {} })}
             onRecordProgress={() => push({ screen: 'record-progress', title: '记录进展', params: { projectId: props.currentProject.id, initialTarget: 'knowledge' } })}
           />;
         }
@@ -970,10 +1004,13 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
           await props.onBatchDelete([taskId]);
         }}
         onToggleCompletion={async (t) => {
-          props.onToggleTaskCompletion(t);
+          await props.onToggleTaskCompletion(t);
         }}
-        onNavigateToNode={(nodeId) => {
-          push({ tab: 'axis', screen: 'axis-node-detail', params: { nodeId } });
+        onSaved={t => {setDetailTask(t); props.onTaskSaved?.(t);}}
+        onNavigateToNode={(nodeId, projectId) => {
+          const target = props.projects.find(p => p.id === projectId);
+          if (target) props.onSelectProject(target);
+          push({ tab: 'axis', screen: 'axis-node-detail', params: { nodeId, projectId } });
         }}
         lang={lang}
       />
@@ -986,10 +1023,14 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
         onDirtyChange={setDirty}
         onSaveTask={async (t) => {
           props.onTaskSaved?.(t);
-          if (!calendarEditor) setDetailTask(t);
+          if (!calendarEditor && activeRoute.screen !== 'project-overview') setDetailTask(t);
         }}
+        sourceDraft={sourceDraft}
         editingTask={editingTask}
-        projectId={editingTask ? editingTask.projectId || 'all' : props.currentProject.id}
+        projects={props.projects}
+        memberProjectId={props.currentProject.id}
+        companyId={parsedCompanyId}
+        projectId={editingTask ? editingTask.projectId || 'all' : activeRoute.params.projectId || props.currentProject.id}
         projectName={props.projects.find(project => project.id === editingTask?.projectId)?.name || props.currentProject.name}
         defaultDate={newTaskDate}
         defaultStatus={newTaskStatus}
@@ -1001,6 +1042,7 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
       {/* 16 快速添加 Sheet */}
       <MobileQuickAddSheet
         isOpen={isQuickAddOpen}
+        defaultPriority={props.settings.taskDefaults?.priority}
         onClose={() => setIsQuickAddOpen(false)}
         onCreated={(t) => {
           props.onTaskSaved?.(t);
@@ -1024,17 +1066,7 @@ export const MobileRouteOutlet: React.FC<MobileRouteOutletSharedProps> = (props)
         lang={lang}
       />
 
-      {/* 46 音视频通话屏 */}
-      {activeCall && (
-        <MobileCallScreen
-          companyId={parsedCompanyId}
-          conversationId={activeCall.conversationId}
-          targetName={activeCall.name}
-          callType={activeCall.type}
-          onClose={() => setActiveCall(null)}
-          lang={lang}
-        />
-      )}
+
     </div>
   );
 };

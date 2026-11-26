@@ -1,5 +1,5 @@
 /** 消息 / 通知 / 活动 / 报表趋势 / 偏好 / 在线状态 */
-import { apiRequest, getApiBase, getToken } from './client'
+import { apiRequest, apiBlob } from './client'
 
 export type CollabFile = {
   id: number
@@ -395,12 +395,7 @@ export async function listConversationFiles(conversationId: number) {
 }
 
 export async function downloadCollabFile(fileId: number) {
-  const headers = new Headers()
-  const token = getToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  const response = await fetch(`${getApiBase()}/collab/files/${fileId}/download`, { headers })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  return response.blob()
+  return apiBlob(`/collab/files/${fileId}/download`)
 }
 
 export async function listPinnedLinks(channelId: number) {

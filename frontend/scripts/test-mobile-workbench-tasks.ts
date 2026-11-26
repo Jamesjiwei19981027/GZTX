@@ -1,3 +1,5 @@
+import { summarizeTaskPeriod } from '../src/utils/taskStatistics'
+import type { Task } from '../src/types'
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,8 +64,8 @@ assert.ok(workCode.includes('MobileWorkbenchScreen'), 'MobileWorkbenchScreen exi
 assert.ok(workCode.includes('MobileTrashScreen'), 'MobileTrashScreen exists');
 assert.ok(workCode.includes('MobileGlobalSearchScreen'), 'MobileGlobalSearchScreen exists');
 assert.ok(statsCode.includes('MobileStatisticsScreen'), 'MobileStatisticsScreen exists');
-assert.ok(statsCode.includes('getTaskTrend'), 'getTaskTrend integrated');
-assert.ok(statsCode.includes('getTaskStats'), 'getTaskStats integrated');
+assert.ok(statsCode.includes('useTaskStatistics') && fs.readFileSync(path.join(root, 'src/utils/taskStatistics.ts'), 'utf8').includes('getTaskTrend(period)'), 'getTaskTrend integrated');
+assert.ok(statsCode.includes('useTaskStatistics') && fs.readFileSync(path.join(root, 'src/utils/taskStatistics.ts'), 'utf8').includes('getTaskStats(period)'), 'getTaskStats integrated');
 
 // Strict scope checks in Task code
 assert.ok(taskCode.includes('normalizeTaskScope'), 'normalizeTaskScope used in task code');
@@ -121,3 +123,20 @@ console.log(`✓ All ${requiredRoutes.length} new subroutes wired into MobileRou
 console.log('\n======================================================');
 console.log('🎉 ALL APP V2 MOBILE WORKBENCH & MESSAGING TESTS PASSED!');
 console.log('======================================================\n');
+
+// 统计周期统一使用当地日历日。上周期创建、本周期完成的任务不计入本周期新建队列。
+const instant = (day: number, hour: number) => new Date(2026, 10, day, hour).toISOString()
+const date = new Date(2026,10,26,16)
+const sample = (id: string, createdAt: string | undefined, status: Task['status'], completedAt?: string): Task => ({
+  id, title:id, projectId:'7', category:'Work', priority:'Medium', status, dueDate:'', subtasks:[], createdAt, completedAt,
+})
+const result = summarizeTaskPeriod([
+  sample('1',instant(20,9),'Done',instant(24,10)), sample('2',instant(23,8),'Done',instant(24,11)),
+  sample('3',instant(25,8),'In Progress'), sample('4',undefined,'Done'),
+], 'week', date)
+assert.equal(result.stats.total,2)
+assert.equal(result.stats.completed,1)
+assert.equal(result.stats.in_progress,1)
+assert.deepEqual(result.periodTasks.map(task => task.id),['2','3'])
+assert.equal(result.trend.series.reduce((n,day) => n + day.completed,0),1)
+assert.match(result.notes,/1 项缺少创建日期/)

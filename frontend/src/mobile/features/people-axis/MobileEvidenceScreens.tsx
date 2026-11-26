@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { UserProfile, AxisEvidence } from '../../../types';
 import {
   submitEvidence,
-  listNodeEvidence,
+  listNodeEvidence, listAllNodeEvidence,
   getEvidencePackage,
   reviewEvidencePackage,
   BackendEvidencePackage,
@@ -14,6 +14,7 @@ import {
 } from '../../../api/backend';
 import { uploadEvidenceFile } from '../../../api/projectWiki';
 import { inferEvidenceKind } from '../../../utils/evidenceFiles';
+import { EvidenceOriginal, reviewConflict, loadReviewConflict, EvidenceConflictDialog } from '../../../components/EvidenceOriginals';
 import { parseApiDateTime } from '../../../utils/datetime';
 import { MaterialTextInput } from '../../../components/MaterialTextInput';
 import '../../../components/views/responsibility.css';
@@ -107,12 +108,15 @@ export const MobileEvidenceScreens: React.FC<MobileEvidenceScreensProps> = ({
     onNavigateToPackage?.(pkgId);
   };
 
+  if (!(Number(projectId) > 0) || (!(Number(companyId) > 0) && (currentMode === 'submit' || currentMode === 'delegations'))) {
+    return <MobileEmptyState title="请选择公司与项目" description="确认工作区后即可继续。" action={onBack ? { label: '返回', onClick: onBack } : undefined} />;
+  }
   switch (currentMode) {
     case 'submit':
       return (
         <MobileEvidenceSubmitScreen
           projectId={Number(projectId)}
-          companyId={companyId ? Number(companyId) : 1}
+          companyId={Number(companyId)}
           nodeId={nodeId ? Number(nodeId) : undefined}
           currentUser={currentUser}
           onBack={onBack}
@@ -126,6 +130,7 @@ export const MobileEvidenceScreens: React.FC<MobileEvidenceScreensProps> = ({
     case 'detail':
       return (
         <MobileEvidencePackageDetailScreen
+          key={`${projectId}:${selectedPackageId}:${nodeId}`}
           projectId={Number(projectId)}
           packageId={selectedPackageId}
           nodeId={nodeId ? Number(nodeId) : undefined}
@@ -152,8 +157,9 @@ export const MobileEvidenceScreens: React.FC<MobileEvidenceScreensProps> = ({
     case 'delegations':
       return (
         <MobileDelegationsScreen
+          key={`${companyId}:${projectId}:${currentUser.id}`}
           projectId={Number(projectId)}
-          companyId={companyId ? Number(companyId) : 1}
+          companyId={Number(companyId)}
           currentUser={currentUser}
           onBack={onBack}
         />
@@ -428,36 +434,19 @@ export const MobileEvidencePackageDetailScreen: React.FC<MobileEvidencePackageDe
   const [reviewing, setReviewing] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [conflict, setConflict] = useState<ReturnType<typeof reviewConflict>>(null);
+  const [loadError, setLoadError] = useState('');
   const [reviewError, setReviewError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
-      let pkg: BackendEvidencePackage | null = null;
-      if (packageId) {
-        try {
-          pkg = await getEvidencePackage(packageId);
-        } catch {
-          // fallback if getEvidencePackage fails
-        }
-      }
-
-      const currentNodeId = nodeId || pkg?.node_id;
-      if (!pkg && currentNodeId) {
-        const listRes = await listNodeEvidence(currentNodeId).catch(() => null);
-        if (listRes?.items?.length) {
-          const found = packageId
-            ? listRes.items.find((i) => i.id === packageId)
-            : listRes.items[0];
-          if (found) {
-            try {
-              pkg = await getEvidencePackage(found.id);
-            } catch {
-              pkg = found as BackendEvidencePackage;
-            }
-          }
-        }
-      }
-
+      setLoadError('');
+      let id = packageId;
+      if (!id && nodeId) id = (await listNodeEvidence(nodeId)).items[0]?.id;
+      if (!id) throw new Error('没有找到对应材料');
+      const pkg = await getEvidencePackage(id);
+      if (pkg.project_id && pkg.project_id !== projectId) throw new Error('材料属于其他项目');
+      const currentNodeId = pkg.node_id || nodeId;
       setDetail(pkg);
 
       if (currentNodeId) {
@@ -493,6 +482,8 @@ export const MobileEvidencePackageDetailScreen: React.FC<MobileEvidencePackageDe
       } else if (currentUser && pkg?.submitter_user_id != null && String(currentUser.id) === String(pkg.submitter_user_id)) {
         setSubmitterName(currentUser.name || currentUser.username || '');
       }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : '材料加载失败');
     } finally {
       setLoading(false);
     }
@@ -503,15 +494,18 @@ export const MobileEvidencePackageDetailScreen: React.FC<MobileEvidencePackageDe
     loadData();
   }, [loadData]);
 
-  const handleAdopt = async () => {
+  const handleAdopt = async (force = false) => {
     if (!detail?.id) return;
     setReviewing(true);
     setReviewError(null);
     try {
-      await reviewEvidencePackage(detail.id, { decision: 'adopted' });
+      await reviewEvidencePackage(detail.id, { decision: 'adopted', ...(force && { force_overwrite: true }) });
+      setConflict(null);
       await loadData();
     } catch (err: any) {
-      setReviewError(err?.message || '确认采纳失败');
+      const diff = await loadReviewConflict(err, detail.id, detail);
+      if (diff) setConflict(diff);
+      else { setConflict(null); setReviewError(err?.message || '确认采纳失败'); }
     } finally {
       setReviewing(false);
     }
@@ -540,6 +534,7 @@ export const MobileEvidencePackageDetailScreen: React.FC<MobileEvidencePackageDe
     return <MobileLoadingState message="正在加载证据包详情…" fullScreen />;
   }
 
+  if (loadError) return <MobileEmptyState title="材料加载失败" description={loadError} action={{ label: '重试', onClick: loadData }} />;
   const statusMap: Record<string, string> = {
     pending_review: '待负责人确认',
     adopted: '已采纳',
@@ -624,6 +619,7 @@ export const MobileEvidencePackageDetailScreen: React.FC<MobileEvidencePackageDe
           </section>
         )}
 
+        {conflict && <EvidenceConflictDialog conflict={conflict} busy={reviewing} onCancel={() => setConflict(null)} onForce={() => void handleAdopt(true)} />}
         {/* 审核操作区：can_review 为真时显示“确认采纳”“驳回” */}
         {detail?.can_review && (
           <section className="space-y-2 pt-1" data-testid="evidence-review-actions">
@@ -631,7 +627,7 @@ export const MobileEvidencePackageDetailScreen: React.FC<MobileEvidencePackageDe
               <button
                 type="button"
                 disabled={reviewing}
-                onClick={handleAdopt}
+                onClick={() => void handleAdopt()}
                 className="flex-1 min-h-[44px] rounded-lg bg-primary active:bg-primary text-on-primary font-medium text-xs flex items-center justify-center gap-1  disabled:opacity-50 cursor-pointer"
               >
                 <AppIcon name="check" size={18} />
@@ -714,29 +710,7 @@ export const MobileEvidencePackageDetailScreen: React.FC<MobileEvidencePackageDe
               支撑文件 ({files.length})
             </h2>
             <div className="bg-surface-container-lowest dark:bg-surface-container border border-outline-variant dark:border-outline-variant rounded-xl divide-y divide-outline-variant dark:divide-outline-variant overflow-hidden ">
-              {files.map((file, idx) => {
-                const ext = file.original_name ? file.original_name.split('.').pop()?.toUpperCase() : 'FILE';
-                const sizeStr = file.size_bytes
-                  ? file.size_bytes < 1024 * 1024
-                    ? `${Math.round(file.size_bytes / 1024)} KB`
-                    : `${(file.size_bytes / (1024 * 1024)).toFixed(1)} MB`
-                  : '';
-                return (
-                  <div key={file.file_id || idx} className="p-3 flex items-center justify-between">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <AppIcon name="file" size={18} className="text-inherit shrink-0" />
-                      <div className="min-w-0">
-                        <strong className="text-xs font-medium text-on-surface dark:text-on-surface truncate block">
-                          {file.original_name}
-                        </strong>
-                        <span className="text-xs text-outline">
-                          {[ext, sizeStr].filter(Boolean).join(' · ')}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+              {files.map(file => <div key={file.file_id} className="px-3"><EvidenceOriginal file={file} /></div>)}
             </div>
           </section>
         )}
@@ -803,15 +777,21 @@ export const MobileProgressRecordScreen: React.FC<MobileProgressRecordScreenProp
   onOpenPackage,
   onOpenSubmit,
 }) => {
-  const [evidenceList, setEvidenceList] = useState<any[]>([]);
-
+  const [evidenceList, setEvidenceList] = useState<Awaited<ReturnType<typeof listAllNodeEvidence>>>([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [version, setVersion] = useState(0);
   useEffect(() => {
-    if (nodeId) {
-      listNodeEvidence(nodeId)
-        .then((res) => setEvidenceList(res.items || []))
-        .catch(() => {});
-    }
-  }, [nodeId]);
+    let current = true;
+    setEvidenceList([]); setError('');
+    if (!nodeId) { setLoading(false); return; }
+    setLoading(true);
+    listAllNodeEvidence(nodeId)
+      .then(rows => { if (current) setEvidenceList(rows); })
+      .catch(err => { if (current) setError(err instanceof Error ? err.message : '材料读取失败'); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [nodeId, version]);
   return (
     <div className="axis-theme tabular-nums flex flex-col flex-1 h-full w-full bg-surface dark:bg-surface select-none overflow-hidden">
       <MobileTopBar
@@ -838,7 +818,7 @@ export const MobileProgressRecordScreen: React.FC<MobileProgressRecordScreenProp
           <h2 className="text-xs font-medium text-outline   px-1">
             支撑材料
           </h2>
-          {evidenceList.length > 0 ? (
+          {error ? <p role="alert">{error} <button type="button" onClick={() => setVersion(v => v + 1)}>重试</button></p> : loading ? <p>正在读取材料…</p> : evidenceList.length > 0 ? (
             <div className="bg-surface-container-lowest dark:bg-surface-container border border-outline-variant dark:border-outline-variant rounded-xl divide-y divide-outline-variant dark:divide-outline-variant overflow-hidden ">
               {evidenceList.map((pkg) => (
                 <div
@@ -916,6 +896,7 @@ export const MobileDelegationsScreen: React.FC<MobileDelegationsScreenProps> = (
 
   const fetchDelegationsList = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await listDelegations(companyId, projectId);
       setDelegations(res.items || []);
@@ -988,14 +969,18 @@ export const MobileDelegationsScreen: React.FC<MobileDelegationsScreenProps> = (
   };
 
   const handleRevokeConfirm = async () => {
-    if (!revokeTargetId) return;
+    if (!revokeTargetId || submitting) return;
+    setSubmitting(true); setError(null);
     try {
       await revokeDelegation(revokeTargetId);
       setRevokeTargetId(null);
       setToastMessage('委托已成功撤销');
       await fetchDelegationsList();
     } catch (err: unknown) {
+      setRevokeTargetId(null);
       setError(err instanceof Error ? err.message : '撤销委托失败');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -1174,6 +1159,7 @@ export const MobileDelegationsScreen: React.FC<MobileDelegationsScreenProps> = (
       <MobileConfirm
         isOpen={Boolean(revokeTargetId)}
         title="撤销委托授权"
+        loading={submitting}
         message="撤销后该成员将立即失去代为操作的权限。历史已记录的操作不变。确认撤销？"
         confirmLabel="确认撤销"
         cancelLabel="取消"

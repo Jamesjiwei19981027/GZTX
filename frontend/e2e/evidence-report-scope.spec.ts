@@ -88,6 +88,7 @@ function App(){const [project,setProject]=React.useState(projects[0]);return Rea
 ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));`) }));
   await page.goto('/');
   await page.locator('textarea').first().fill('项目 A 的工作进展');
+  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: '重新生成' }).click();
   await expect.poll(() => Boolean(finishGeneration)).toBe(true);
   await page.getByLabel('汇报项目', { exact: true }).selectOption('2');
@@ -98,4 +99,67 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
   await page.getByLabel('汇报项目', { exact: true }).selectOption('1');
   await expect(page.locator('textarea').first()).toHaveValue('项目 A 的工作进展');
   await expect(page.getByText('项目 A 迟到的草稿')).toHaveCount(0);
+});
+
+test('a knowledge conversation reuses its session, restores history and keeps a failed answer out of reports', async ({page}) => {
+  const bodies: Array<{session_id?: number; context_note_id?: number}> = [];
+  let reads = 0;
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/agents/chat')) {
+      bodies.push(route.request().postDataJSON());
+      if (bodies.length === 2) return route.fulfill({status: 503, json: {code:503, message:'助手暂时不可用'}});
+      return route.fulfill({json:{code:200, data:{session_id:55, reply:'已查到原件'}}});
+    }
+    if (url.pathname.endsWith('/agents/sessions/55/messages')) {
+      reads++;
+      return route.fulfill({json:{code:200, data:{items:[{id:9, role:'assistant', content:'已查到原件'}]}}});
+    }
+    return route.fulfill({json:{code:200, data:{items:[]}}});
+  });
+  await page.route(url => url.pathname === '/', route => route.fulfill({contentType:'text/html', body:harness(
+    "ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(MobileNavigationProvider,null,React.createElement(MyAgentScreen,{user,currentProject:projects[0],projects,companyId:3,contextNoteId:8,initialViewMode:'chat',projectMembers:[]})));"
+  )}));
+  await page.goto('/');
+  const input = page.getByPlaceholder('输入项目进展与工作事实…');
+  const send = page.getByRole('button',{name:'发送项目进展', exact:true});
+  await input.fill('核对这条笔记'); await send.click();
+  await expect(page.getByText('已查到原件',{exact:true})).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('已查到原件',{exact:true})).toBeVisible();
+  expect(reads).toBe(1);
+  await input.fill('继续查看依据'); await send.click();
+  await expect(input).toHaveValue('继续查看依据');
+  expect(bodies[0]).toMatchObject({context_note_id:8});
+  expect(bodies[1]).toMatchObject({context_note_id:8,session_id:55});
+  await expect(page.getByRole('button',{name:'加入汇报草稿'})).toHaveCount(1);
+});
+
+test('a delayed server draft preserves typed text and revision submission carries its original id and version', async ({page}) => {
+  let finish: (()=>void) | undefined;
+  let sent: Record<string, unknown> | undefined;
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/reports/my')) {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return route.fulfill({json:{code:200,data:{items:[{id:77,version:4,status:'revision_required',author_user_id:7,project_id:1,summary_text:'旧稿事实'}]}}});
+    }
+    if (url.pathname.endsWith('/reports/77/submit')) {
+      sent = route.request().postDataJSON();
+      return route.fulfill({json:{code:200,data:{id:77,project_id:1,status:'submitted'}}});
+    }
+    return route.fulfill({json:{code:200,data:{items:[]}}});
+  });
+  await page.route(url => url.pathname === '/', route => route.fulfill({contentType:'text/html',body:harness(
+    "ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(MobileNavigationProvider,null,React.createElement(MyReportEditor,{user,currentProject:projects[0],projects,projectMembers:[]})));"
+  )}));
+  await page.goto('/');
+  const body = page.getByRole('textbox',{name:'已完成汇报内容'});
+  await body.fill('保留刚输入的文字');
+  await expect.poll(()=>Boolean(finish)).toBe(true); finish();
+  await expect(page.getByText('服务端草稿与当前编辑内容不同')).toBeVisible();
+  await expect(body).toHaveValue('保留刚输入的文字');
+  await page.getByRole('button',{name:'保留我的编辑内容'}).click();
+  await page.getByRole('button',{name:'确认提交', exact:true}).click();
+  await expect.poll(()=>sent).toMatchObject({summary:'保留刚输入的文字',expected_version:4});
 });

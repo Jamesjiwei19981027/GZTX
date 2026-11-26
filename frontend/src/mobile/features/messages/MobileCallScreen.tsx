@@ -100,7 +100,7 @@ export const MobileCallScreen: React.FC<MobileCallScreenProps> = ({
       {/* 中部信息与真实配置状态检验 */}
       <main className="flex flex-col items-center justify-center my-auto text-center max-w-sm mx-auto w-full">
         {loading ? (
-          <MobileLoadingState message="检测 WebRTC 与 ICE 服务器配置…" />
+          <MobileLoadingState message="正在检查通话服务…" />
         ) : !callConfig?.configured ? (
           /* 关键规范：未配置 WebRTC 通话时展示真实未配置状态，严禁假通话或假成功 */
           <div className="flex flex-col items-center gap-4">
@@ -120,7 +120,7 @@ export const MobileCallScreen: React.FC<MobileCallScreenProps> = ({
                 真实诊断信息：
               </p>
               <p className="text-outline">
-                {sessionError || callConfig?.message || '当前企业环境未配置 WebRTC STUN/TURN 穿透信令服务器，不支持建立远程音频/视频流。'}
+                {sessionError || callConfig?.message || '当前企业尚未配置通话服务，请联系管理员。'}
               </p>
               <p className="text-xs text-on-surface-variant pt-1 border-t border-outline-variant">
                 系统严格遵守真实状态原则，禁止显示伪造的“通话中”或虚假振铃。请联系系统管理员在后台部署信令中继。
@@ -150,7 +150,7 @@ export const MobileCallScreen: React.FC<MobileCallScreenProps> = ({
             </div>
 
             <div className="text-xs text-on-surface-variant mt-2">
-              ICE 节点: {callConfig.ice_servers.length} 个服务器可用
+              通话服务可用
             </div>
           </div>
         )}

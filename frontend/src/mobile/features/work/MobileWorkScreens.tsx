@@ -1,11 +1,14 @@
+import { useProjectTaskList } from '../../../utils/projectTasks';
 import React, { useEffect, useState, useMemo } from 'react';
 import { WorkbenchOverview } from '../../../components/WorkbenchOverview';
 import { WorkAssistantEntry } from '../../../components/WorkAssistantEntry';
 import { TaskTrendCard } from '../../../components/TaskTrendCard';
 import type { TaskWorkspaceScope } from '../../../utils/taskWorkspace';
 import {
+  emptyTrash,
   listMyCompanies,
   listTrashTasks,
+  purgeTrashTask,
   restoreTask,
   type BackendTask,
 } from '../../../api/backend';
@@ -23,6 +26,7 @@ import { MobileConfirm } from '../../ui/MobileConfirm';
 // 05 & 06 移动端工作台 (员工工作台 / 管理者工作台模式)
 // -------------------------------------------------------------
 export interface MobileWorkbenchProps {
+  companyId?: number | null;
   user: UserProfile;
   tasks: Task[];
   projects: Project[];
@@ -48,7 +52,7 @@ export interface MobileWorkbenchProps {
 }
 
 export const MobileWorkbenchScreen: React.FC<MobileWorkbenchProps> = ({
-  user,
+  user, companyId,
   tasks,
   projects,
   currentProject,
@@ -87,7 +91,8 @@ export const MobileWorkbenchScreen: React.FC<MobileWorkbenchProps> = ({
       lookup = getMyPermissions(projectId).then((perms) => Boolean(perms.is_pm || perms.is_superadmin));
     } else if (currentProject.id === 'all') {
       lookup = listMyCompanies().then((res) =>
-        (res.items || []).some((c) => Boolean(c.my_membership?.is_super_admin || c.my_membership?.is_org_leader)),
+        (res.items || []).filter(c => companyId == null ? c.id === res.items[0]?.id : c.id === companyId)
+          .some(c => Boolean(c.my_membership?.is_super_admin || c.my_membership?.is_org_leader)),
       );
     } else {
       return;
@@ -103,19 +108,23 @@ export const MobileWorkbenchScreen: React.FC<MobileWorkbenchProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [currentProject.id]);
+  }, [currentProject.id, companyId]);
 
+  const ids = currentProject.id === 'all' ? projects.filter(p => Number(p.id) > 0).map(p => p.id).join(',') : currentProject.id;
+  const risk = useProjectTaskList(workbenchMode === 'manager' ? ids : '', tasks);
+  const managerLoading = workbenchMode === 'manager' && !!ids && !risk.tasks;
+  const visibleTasks = workbenchMode === 'manager' ? risk.tasks ?? [] : tasks;
   const todayStr = useMemo(() => { const day=new Date(); return `${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,'0')}-${String(day.getDate()).padStart(2,'0')}`; }, []);
 
   // 任务分流统计（真实可见数据）
   const stats = useMemo(() => {
-    const total = tasks.length;
-    const pending = tasks.filter((t) => t.status === 'To Do');
-    const inProgress = tasks.filter((t) => t.status === 'In Progress');
-    const done = tasks.filter((t) => t.status === 'Done');
-    const dueToday = tasks.filter((t) => t.dueDate === todayStr && t.status !== 'Done');
-    const overdue = tasks.filter((t) => t.dueDate && t.dueDate < todayStr && t.status !== 'Done');
-    const highPriority = tasks.filter((t) => t.priority === 'High' && t.status !== 'Done');
+    const total = visibleTasks.length;
+    const pending = visibleTasks.filter((t) => t.status === 'To Do');
+    const inProgress = visibleTasks.filter((t) => t.status === 'In Progress');
+    const done = visibleTasks.filter((t) => t.status === 'Done');
+    const dueToday = visibleTasks.filter((t) => t.dueDate === todayStr && t.status !== 'Done');
+    const overdue = visibleTasks.filter((t) => t.dueDate && t.dueDate < todayStr && t.status !== 'Done');
+    const highPriority = visibleTasks.filter((t) => t.priority === 'High' && t.status !== 'Done');
 
     return {
       total,
@@ -126,7 +135,7 @@ export const MobileWorkbenchScreen: React.FC<MobileWorkbenchProps> = ({
       overdue,
       highPriority,
     };
-  }, [tasks, todayStr]);
+  }, [visibleTasks, todayStr]);
 
   return (
     <div className="flex-1 flex flex-col w-full h-full overflow-y-auto pb-16 bg-surface text-on-surface">
@@ -283,7 +292,7 @@ export const MobileWorkbenchScreen: React.FC<MobileWorkbenchProps> = ({
             {label:'今日到期',count:stats.dueToday.length,scope:'today' as const},
             {label:'已逾期',count:stats.overdue.length,scope:'overdue' as const}].map(item=><button key={item.label} type="button" onClick={()=>onNavigateToKanban(item.scope)}
               className="min-h-[80px] rounded-2xl border border-outline-variant bg-surface-container-lowest flex flex-col justify-center items-center gap-1">
-              <span className="text-[11px] text-on-surface-variant">{item.label}</span><span className="text-xl font-medium text-primary">{item.count}</span>
+              <span className="text-[11px] text-on-surface-variant">{item.label}</span><span className="text-xl font-medium text-primary">{managerLoading ? '—' : item.count}</span>
             </button>)}
         </section>
         <TaskTrendCard projectId={currentProject.id} tasks={tasks} />
@@ -301,14 +310,14 @@ export const MobileWorkbenchScreen: React.FC<MobileWorkbenchProps> = ({
               <div className="p-3 bg-surface-container-lowest rounded-2xl border border-outline-variant shadow-xs flex flex-col items-center justify-center text-center">
                 <span className="text-[11px] text-error">逾期风险</span>
                 <span className="text-xl font-medium text-error mt-0.5">
-                  {stats.overdue.length}
+                  {managerLoading ? '—' : stats.overdue.length}
                 </span>
               </div>
 
               <div className="p-3 bg-surface-container-lowest rounded-2xl border border-outline-variant shadow-xs flex flex-col items-center justify-center text-center">
                 <span className="text-[11px] text-secondary">高优先待办</span>
                 <span className="text-xl font-medium text-secondary mt-0.5">
-                  {stats.highPriority.length}
+                  {managerLoading ? '—' : stats.highPriority.length}
                 </span>
               </div>
 
@@ -320,7 +329,7 @@ export const MobileWorkbenchScreen: React.FC<MobileWorkbenchProps> = ({
               >
                 <span className="text-[11px] text-primary">事项总数</span>
                 <span className="text-xl font-medium text-primary mt-0.5">
-                  {stats.total}
+                  {managerLoading ? '—' : stats.total}
                 </span>
               </div>
             </div>
@@ -348,7 +357,7 @@ export const MobileWorkbenchScreen: React.FC<MobileWorkbenchProps> = ({
               title="重点风险与逾期事项"
               footer="数据来自项目实时同步，管理者可进入人轴下达指示或重新分配。"
             >
-              {stats.overdue.length === 0 ? (
+              {managerLoading ? <div className="p-4 text-sm">{risk.error ? <button onClick={risk.retry}>{risk.error} · 重试</button> : '正在读取项目风险…'}</div> : stats.overdue.length === 0 ? (
                 <div className="p-4 text-center text-xs text-on-surface-variant">
                   当前项目无逾期滞纳事项
                 </div>
@@ -413,14 +422,21 @@ export const MobileTrashScreen: React.FC<{
   const [trashTasks, setTrashTasks] = useState<BackendTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [emptying, setEmptying] = useState(false);
+  const [confirmTarget, setConfirmTarget] = useState<{ type: 'single'; task: BackendTask } | { type: 'all' } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const fetchTrash = async () => {
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const lastPage = Math.max(1, Math.ceil(total / 50));
+  const fetchTrash = async (targetPage = page) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await listTrashTasks({ page: 1, page_size: 50 });
+      const res = await listTrashTasks({ page: targetPage, page_size: 50 });
+      setPage(targetPage);
+      setTotal(res.total);
       setTrashTasks(res.items || []);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '加载回收站失败');
@@ -438,7 +454,7 @@ export const MobileTrashScreen: React.FC<{
     setError(null);
     try {
       const restored = await restoreTask(id);
-      setTrashTasks((prev) => prev.filter((t) => t.id !== id));
+      await fetchTrash(Math.min(page, Math.max(1, Math.ceil((total - 1) / 50))));
       setSuccessMsg(`任务「${restored.title}」已成功恢复`);
       onRestored?.(restored);
       setTimeout(() => setSuccessMsg(null), 3000);
@@ -446,6 +462,38 @@ export const MobileTrashScreen: React.FC<{
       setError(err instanceof ApiError ? err.message : '恢复任务失败');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleConfirmPurge = async () => {
+    const target = confirmTarget;
+    setConfirmTarget(null);
+    if (!target) return;
+    setError(null);
+    if (target.type === 'single') {
+      setBusyId(target.task.id);
+      try {
+        await purgeTrashTask(target.task.id);
+        await fetchTrash(Math.min(page, Math.max(1, Math.ceil((total - 1) / 50))));
+        setSuccessMsg(`任务「${target.task.title}」已彻底删除`);
+        setTimeout(() => setSuccessMsg(null), 3000);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : '彻底删除失败');
+      } finally {
+        setBusyId(null);
+      }
+      return;
+    }
+    setEmptying(true);
+    try {
+      const res = await emptyTrash();
+      await fetchTrash(1);
+      setSuccessMsg(`回收站已清空（${res.deleted_count} 条）`);
+      setTimeout(() => setSuccessMsg(null), 3000);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '清空回收站失败');
+    } finally {
+      setEmptying(false);
     }
   };
 
@@ -463,7 +511,18 @@ export const MobileTrashScreen: React.FC<{
           </button>
         )}
         <h1 className="text-base font-semibold">回收站</h1>
-        <div className="w-10" />
+        {total > 0 ? (
+          <button
+            type="button"
+            disabled={emptying || loading || busyId !== null}
+            onClick={() => setConfirmTarget({ type: 'all' })}
+            className="min-h-[40px] px-2 text-xs font-medium text-error disabled:opacity-40"
+          >
+            {emptying ? '清空中…' : '清空'}
+          </button>
+        ) : (
+          <div className="w-10" />
+        )}
       </header>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -489,6 +548,11 @@ export const MobileTrashScreen: React.FC<{
           </span>
         </div>
 
+        <nav aria-label="回收站分页" className="flex justify-between items-center text-sm">
+          <button disabled={loading || busyId !== null || page <= 1} onClick={() => void fetchTrash(page - 1)}>上一页</button>
+          <span>{page} / {lastPage} · 共 {total} 个</span>
+          <button disabled={loading || busyId !== null || page >= lastPage} onClick={() => void fetchTrash(page + 1)}>下一页</button>
+        </nav>
         {loading ? (
           <MobileLoadingState message="载入回收站事项…" />
         ) : trashTasks.length === 0 ? (
@@ -497,7 +561,7 @@ export const MobileTrashScreen: React.FC<{
             description="最近未有被删除的任务"
           />
         ) : (
-          <MobileListGroup title={`软删事项 (${trashTasks.length})`}>
+          <MobileListGroup title={`已删除任务 (${trashTasks.length})`}>
             {trashTasks.map((task) => (
               <MobileListItem
                 key={task.id}
@@ -505,25 +569,49 @@ export const MobileTrashScreen: React.FC<{
                 subtitle={
                   task.deleted_at
                     ? `删除时间: ${task.deleted_at.slice(0, 16).replace('T', ' ')}`
-                    : '已软删除'
+                    : '已移至回收站'
                 }
                 showChevron={false}
                 trailing={
-                  <button
-                    type="button"
-                    disabled={busyId === task.id}
-                    onClick={() => handleRestore(task.id)}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-primary text-white text-xs font-semibold flex items-center gap-1 active:opacity-90 disabled:opacity-40"
-                  >
-                    <AppIcon name="undo" size={14} />
-                    <span>{busyId === task.id ? '恢复中…' : '恢复'}</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busyId !== null || emptying || loading}
+                      onClick={() => handleRestore(task.id)}
+                      className="min-h-[38px] px-3 rounded-xl bg-primary text-white text-xs font-semibold flex items-center gap-1 active:opacity-90 disabled:opacity-40"
+                    >
+                      <AppIcon name="undo" size={14} />
+                      <span>{busyId === task.id ? '处理中…' : '恢复'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId !== null || emptying || loading}
+                      onClick={() => setConfirmTarget({ type: 'single', task })}
+                      className="min-h-[38px] px-2.5 rounded-xl border border-outline-variant text-error text-xs font-medium active:opacity-80 disabled:opacity-40"
+                    >
+                      彻底删除
+                    </button>
+                  </div>
                 }
               />
             ))}
           </MobileListGroup>
         )}
       </div>
+
+      <MobileConfirm
+        isOpen={confirmTarget !== null}
+        title={confirmTarget?.type === 'all' ? '清空回收站？' : '彻底删除任务？'}
+        message={
+          confirmTarget?.type === 'all'
+            ? `确定永久删除回收站中的全部 ${total} 条任务吗？此操作不可恢复。`
+            : `确定永久删除「${confirmTarget?.type === 'single' ? confirmTarget.task.title : ''}」吗？删除后将无法恢复。`
+        }
+        confirmLabel={confirmTarget?.type === 'all' ? '清空回收站' : '彻底删除'}
+        destructive
+        onConfirm={() => void handleConfirmPurge()}
+        onCancel={() => setConfirmTarget(null)}
+      />
     </div>
   );
 };

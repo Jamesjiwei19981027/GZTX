@@ -44,7 +44,7 @@ test('D50-2 成员项目详情隐藏邀请入口，直调邀请被服务端拒�
   const { st, m } = await login(page, request)
   await pickProject(page, st.projectName)
   await page.getByRole('button', { name: '查看项目详情' }).first().click()
-  await expect(page.getByText('邀请新成员加入')).toHaveCount(0)
+  await expect(page.getByRole('button', {name:'邀请成员', exact:true})).toHaveCount(0)
   const inv = await api(request, m.h, 'post', `/projects/${st.projectId}/invitations`, { email: `d-denied-${Date.now()}@audit.example.com` })
   expect(inv.status).toBe(403)
   expect(inv.body.message).toMatch(/需要 PM|权限/)

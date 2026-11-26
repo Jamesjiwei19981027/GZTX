@@ -44,6 +44,9 @@ export type ReportAgentBinding = {
 }
 
 export type AgentReport = {
+  project_id?: number
+  version?: number
+  draft_version?: number
   can_review?: boolean
   review?: { decision: 'approved' | 'returned'; comment: string; reviewer_user_id: number; reviewed_at: string } | null
   id: number
@@ -120,7 +123,7 @@ export async function reviewReport(reportId: number, decision: 'approved' | 'ret
   return apiRequest<AgentReport>(`/reports/${reportId}/review`, { method: 'POST', body: JSON.stringify({ decision, comment: comment.trim() }) })
 }
 
-export async function submitReportEdit(reportId: number, body: { summary?: string; sources?: ReportSource[] } = {}) {
+export async function submitReportEdit(reportId: number, body: { summary?: string; sources?: ReportSource[]; expected_version?: number } = {}) {
   return apiRequest<AgentReport>(`/reports/${reportId}/submit`, {
     method: 'POST',
     body: JSON.stringify({ sources: [], ...body }),
@@ -186,6 +189,7 @@ export function reportStatusLabel(
 ): string {
   void now
   if (!report) return '暂无汇报'
+  if (report.status === 'revision_required') return '已退回 · 待修订'
   if (report.status === 'draft') {
     const count = report.source_count ?? (report.sources ? report.sources.length : 0)
     return `草稿待提交 · ${count} 条来源`

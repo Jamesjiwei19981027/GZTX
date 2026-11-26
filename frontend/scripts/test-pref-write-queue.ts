@@ -27,8 +27,8 @@ async function main() {
 
   // 接线：App 里两条偏好写路径都走队列
   const app = fs.readFileSync('src/App.tsx', 'utf8');
-  assert.ok(app.includes('enqueuePrefWrite(() => putUiPrefs('), 'ui-prefs 未走队列');
-  assert.ok(app.includes('enqueuePrefWrite(() => updateMe('), 'notify_pref 未走队列');
+  assert.ok(/enqueuePrefWrite\(async \(\) => \{[^}]*await putUiPrefs\(uiPayload\)/s.test(app), 'ui-prefs 未走队列');
+  assert.ok(/enqueuePrefWrite\(async \(\) => \{[^}]*await updateMe\(/s.test(app), 'notify_pref 未走队列');
   console.log('pref write queue: passed');
 }
 main();

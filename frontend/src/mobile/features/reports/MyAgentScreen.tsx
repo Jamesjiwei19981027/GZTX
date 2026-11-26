@@ -16,10 +16,10 @@ import {
   AgentReport,
   ReportAgentBinding,
 } from '../../../api/reports';
-import { getProjectTree } from '../../../api/backend';
+import { getProjectTree, listMyCompanies } from '../../../api/backend';
 import { mapTreeToPeopleAxis } from '../../../api/mappers';
 import { getMyPermissions, MyProjectPermissions } from '../../../api/shell';
-import { agentChat } from '../../../api/agents';
+import { agentChat, agentSessionKey, getAgentMessages, readAgentSession, saveAgentSession } from '../../../api/agents';
 import { loadLocalDraft, saveLocalDraft } from './reportCapabilities';
 import { parseApiDateTime } from '../../../utils/datetime';
 
@@ -30,6 +30,7 @@ export interface MyAgentScreenProps {
   onSelectProject?: (project: Project) => void;
   companyId: number | string | null;
   projectMembers: Array<{ id: string | number; name: string; avatar?: string; role?: string }>;
+  contextNoteId?: number;
   initialViewMode?: 'hub' | 'chat';
   onBack?: () => void;
 }
@@ -40,6 +41,7 @@ interface ChatMessage {
   content: string;
   time: string;
   sourceText?: string;
+  failed?: boolean;
 }
 
 function formatReportTime(timeStr?: string | null): string {
@@ -54,7 +56,7 @@ function formatReportTime(timeStr?: string | null): string {
 }
 
 export const MyAgentScreen: React.FC<MyAgentScreenProps> = (props) => (
-  <MyAgentContent key={`${props.companyId}:${props.user.id}:${props.currentProject.id}:${props.initialViewMode ?? 'hub'}`} {...props} />
+  <MyAgentContent key={`${props.companyId}:${props.user.id}:${props.currentProject.id}:${props.initialViewMode ?? 'hub'}:${props.contextNoteId ?? ''}`} {...props} />
 );
 
 const MyAgentContent: React.FC<MyAgentScreenProps> = ({
@@ -63,6 +65,7 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
   projects,
   onSelectProject,
   companyId,
+  contextNoteId,
   initialViewMode = 'hub',
   onBack,
 }) => {
@@ -73,7 +76,18 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
   // 项目隔离检查
   const isAllProjects = !currentProject.id || currentProject.id === 'all';
   const numericProjectId = !isAllProjects && Number(currentProject.id) > 0 ? Number(currentProject.id) : null;
-  const numCompanyId = companyId != null ? Number(companyId) : 1;
+  const numCompanyId = Number(companyId) || null;
+
+  const [canSeeLeadership, setCanSeeLeadership] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (numCompanyId && viewMode === 'hub') void listMyCompanies().then(({items}) => {
+      const membership = items.find(c => c.id === numCompanyId)?.my_membership;
+      if (active) setCanSeeLeadership(Boolean(membership?.is_org_leader || membership?.is_super_admin));
+    }).catch(() => { if (active) setCanSeeLeadership(false); });
+    return () => { active = false; };
+  }, [numCompanyId, viewMode]);
+  const leadershipEntry = canSeeLeadership && <button type="button" className="mx-4 my-2 min-h-[44px] rounded-lg border border-outline-variant text-primary" onClick={() => push({ screen: 'ai-leadership', title: '总领导项目总览' })}>查看公司项目汇总</button>;
 
   // 状态加载
   const [loading, setLoading] = useState(false);
@@ -88,6 +102,26 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
   // 聊天对话状态
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputMessage, setInputMessage] = useState('');
+  const sessionKey = agentSessionKey(numCompanyId, currentProject.id, user.id, contextNoteId);
+  const session = useRef(readAgentSession(sessionKey));
+  const [restoring, setRestoring] = useState(Boolean(session.current));
+  useEffect(() => {
+    if (!session.current || viewMode !== 'chat') return;
+    const controller = new AbortController();
+    setRestoring(true);
+    void getAgentMessages(session.current, controller.signal).then(items => {
+      if (!controller.signal.aborted) setMessages(items.map(m => ({
+        id: String(m.id), role: m.role, content: m.content, failed: !!m.metadata?.error || m.metadata?.ai_status === 'unavailable',
+        time: formatReportTime(m.created_at),
+      })));
+    }).catch(cause => {
+      if (!controller.signal.aborted) {
+        setError('历史对话读取失败。' + (cause instanceof Error ? cause.message : ''));
+        if (cause.status === 404) { session.current = undefined; saveAgentSession(sessionKey); }
+      }
+    }).finally(() => { if (!controller.signal.aborted) setRestoring(false); });
+    return () => controller.abort();
+  }, [viewMode, sessionKey]);
   const [chatSending, setChatSending] = useState(false);
   const [micHint, setMicHint] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -154,14 +188,11 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
   const isProjectLead = Boolean(
     permissions?.is_pm ||
     permissions?.is_superadmin ||
-    user.role === 'Admin' ||
-    user.role === 'Owner' ||
-    user.role === 'PM' ||
     bindings.some((b) => b.role === 'project' && String(b.user_id) === String(user.id))
   );
 
   const myDraft = numericProjectId ? loadLocalDraft(user.id || 'me', numericProjectId) : null;
-  const hasDraft = Boolean(myDraft?.summary?.trim());
+  const hasDraft = Boolean(myDraft?.summary?.trim() || myReports.some(r => r.status === 'draft' || r.status === 'revision_required'));
   const mySubmittedReports = myReports.filter((r) => r.status === 'submitted' || r.status === 'aggregated');
   const latestMyReport = latestReportByUser(mySubmittedReports, user.id);
   const myLatestRead = Boolean(latestMyReport?.read || latestMyReport?.read_at);
@@ -169,7 +200,7 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
   // 智能体聊天发送消息
   const handleSendMessage = async (customText?: string) => {
     const textToSend = (customText || inputMessage).trim();
-    if (!textToSend || chatSending || !numericProjectId) return;
+    if (!textToSend || restoring || chatSending || !numericProjectId || !numCompanyId) return;
 
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
@@ -186,21 +217,24 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
       const res = await agentChat({
         company_id: numCompanyId,
         project_id: numericProjectId,
-        message: textToSend,
+        message: textToSend, session_id: session.current, context_note_id: contextNoteId,
       });
 
       if (!active.current) return;
+      session.current = res.session_id; saveAgentSession(sessionKey, res.session_id);
       const aiMsg: ChatMessage = {
         id: `ai-${Date.now()}`,
         role: 'assistant',
-        content: res.reply || '已记录您提供的事实与进展。',
+        content: res.reply || '助手未返回正文', failed: !res.reply?.trim() || /模型未配置|模型不可用|未配置.*模型|模型尚未配置/.test(res.reply),
         time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
         sourceText: `来源：本次对话 · 今天 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`,
       };
       setMessages((prev) => [...prev, aiMsg]);
     } catch (err) {
       if (!active.current) return;
+      setInputMessage(value => value || textToSend);
       const errorMsg: ChatMessage = {
+        failed: true,
         id: `err-${Date.now()}`,
         role: 'assistant',
         content: `抱歉，发送失败：${err instanceof Error ? err.message : '网络或模型响应异常'}`,
@@ -225,7 +259,7 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
 
     saveLocalDraft(user.id || 'me', numericProjectId, {
       summary: newSummary,
-      draftReportId: existing?.draftReportId,
+      draftReportId: existing?.draftReportId, draftVersion: existing?.draftVersion,
     });
 
     push({ screen: 'ai-report-create', title: '写汇报' });
@@ -258,11 +292,12 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
       <div className="flex flex-col h-full bg-surface dark:bg-surface-container-lowest">
         <MobileTopBar title="汇报" showBack={!!onBack} onBack={onBack} />
         <ReportProjectSelector currentProject={currentProject} projects={projects} onSelectProject={onSelectProject} />
+        {viewMode === 'hub' && leadershipEntry}
         <div className="flex-1 p-6 flex flex-col items-center justify-center">
           <MobileEmptyState
             iconName="folder"
             title="请选择具体项目"
-            description="根据安全规范，智能体会话、汇报材料与上下文在项目间严格隔离。“全部项目”下无法确定汇报归属。"
+            description="选择项目，就能查看对应的汇报和助手对话。"
           />
         </div>
       </div>
@@ -291,6 +326,8 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
           </span>
         </div>
 
+        {restoring && <p role="status">正在恢复对话历史…</p>}
+        {error && <MobileErrorState message={error}/>}
         {/* 消息滚动流 */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
           {messages.length === 0 ? (
@@ -324,7 +361,7 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
                   </div>
 
                   {/* AI 回复后的快捷动作按钮 */}
-                  {!isUser && (
+                  {!isUser && !m.failed && (
                     <div className="flex items-center gap-2 mt-2">
                       <button
                         type="button"
@@ -387,7 +424,7 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
             <button
               type="button"
               aria-label="发送项目进展"
-              disabled={!inputMessage.trim() || chatSending}
+              disabled={!numCompanyId || !inputMessage.trim() || chatSending || restoring}
               onClick={() => void handleSendMessage()}
               className="w-10 h-10 rounded-lg bg-primary text-on-primary flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-opacity"
             >
@@ -413,6 +450,7 @@ const MyAgentContent: React.FC<MyAgentScreenProps> = ({
     <div className="flex flex-col h-full bg-surface dark:bg-surface-container-lowest overflow-y-auto select-none">
       <MobileTopBar title="汇报" showBack={!!onBack} onBack={onBack} />
       <ReportProjectSelector currentProject={currentProject} projects={projects} onSelectProject={onSelectProject} />
+      {leadershipEntry}
 
       {loading && <MobileLoadingState message="加载汇报配置…" />}
       {error && <MobileErrorState message={error} />}

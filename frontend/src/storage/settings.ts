@@ -32,11 +32,20 @@ function sanitizePriority(value: unknown): Priority {
     : INITIAL_SETTINGS.taskDefaults.priority;
 }
 
-export function loadSettings(): AppSettings {
+export function loadSettings(userId?: string): AppSettings {
   try {
-    const data = localStorage.getItem(SETTINGS_KEY);
+    const common = localStorage.getItem(SETTINGS_KEY);
+    const scoped = userId ? localStorage.getItem(SETTINGS_KEY + ':' + userId) : null;
+    const data = scoped ?? common;
     if (!data) return INITIAL_SETTINGS;
     const parsed = JSON.parse(data) as Partial<AppSettings>;
+    if (!scoped) {
+      return { ...INITIAL_SETTINGS,
+        language: parsed.language ?? INITIAL_SETTINGS.language,
+        themeMode: parsed.themeMode ?? INITIAL_SETTINGS.themeMode,
+        accentColor: parsed.accentColor ?? INITIAL_SETTINGS.accentColor,
+      };
+    }
     return {
       ...INITIAL_SETTINGS,
       ...parsed,
@@ -52,9 +61,11 @@ export function loadSettings(): AppSettings {
   }
 }
 
-export function saveSettings(settings: AppSettings): void {
+export function saveSettings(settings: AppSettings, userId?: string): void {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    const { language, themeMode, accentColor } = settings;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ language, themeMode, accentColor }));
+    if (userId) localStorage.setItem(SETTINGS_KEY + ':' + userId, JSON.stringify(settings));
   } catch (e) {
     console.error('Failed to save settings', e);
   }

@@ -246,7 +246,7 @@ export const CompanyMembersPanel: React.FC<Props> = ({
                     onClick={() =>
                       void run(
                         m,
-                        () => pullMemberIntoProject(projectId, m.user_id),
+                        async () => { await pullMemberIntoProject(projectId, m.user_id); window.dispatchEvent(new Event('project-members-changed')); },
                         `已把「${name(m)}」拉入项目「${projectName || projectId}」`,
                       )
                     }

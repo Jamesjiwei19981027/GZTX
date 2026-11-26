@@ -106,7 +106,7 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
     e.preventDefault();
     setDragOverStatus(null);
     const id = e.dataTransfer.getData('text/plain') || draggedTaskId;
-    if (id) {
+    if (id && tasks.some(t => t.id === id && !t.readonlyProjection && t.status !== status)) {
       onUpdateTaskStatus(id, status);
       setDraggedTaskId(null);
     }
@@ -169,7 +169,7 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
             <div
               key={col.id}
               onDragOver={(e) => handleDragOver(e, col.id)}
-              onDragLeave={() => setDragOverStatus(null)}
+              onDragLeave={e => { if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragOverStatus(null); }}
               onDrop={(e) => handleDrop(e, col.id)}
               className={`bg-surface-container-lowest dark:bg-surface-container rounded-xl p-4 flex flex-col transition-ink-colors duration-200 border ${
                 col.color
@@ -220,7 +220,8 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
                     return (
                       <div
                         key={task.id}
-                        draggable
+                        draggable={!task.readonlyProjection}
+                        onDragEnd={() => { setDragOverStatus(null); setDraggedTaskId(null); }}
                         onDragStart={(e) => handleDragStart(e, task.id)}
                         onClick={() => onSelectTask(task)}
                         className="py-4 border-b border-outline-variant hover:bg-surface-container transition-ink-colors duration-200 cursor-grab active:cursor-grabbing group relative"
@@ -230,6 +231,7 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
                           <div className="flex items-center gap-2">
                             <span className="material-symbols-outlined text-[18px] text-inherit" title={lang === 'zh' ? '拖动手柄' : 'Drag handle'}>drag_indicator</span>
                             {getPriorityBadge(task.priority)}
+                            {task.readonlyProjection && <span className="text-xs">人轴投影 · 只读</span>}
                             {task.tag && (
                               <span className="text-xs bg-surface-container dark:bg-surface-container-low text-on-surface-variant px-2 py-1 rounded font-medium tabular-nums">
                                 #{task.tag}
@@ -238,7 +240,7 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
                           </div>
                           
                           {/* Quick Column Shift Actions on hover */}
-                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className={task.readonlyProjection ? "hidden" : "flex items-center gap-1"}>
                             {col.id !== 'To Do' && (
                               <button
                                 onClick={(e) => {
@@ -288,7 +290,7 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
                         {col.id === 'In Progress' && task.progress !== undefined && (
                           <div className="mt-3">
                             <div className="flex justify-between items-center text-xs font-medium text-primary mb-1 tabular-nums">
-                              <span>{lang === 'zh' ? '研发执行进度' : 'Progress'}</span>
+                              <span>{lang === 'zh' ? '完成进度' : 'Progress'}</span>
                               <span>{task.progress}%</span>
                             </div>
                             <div className="w-full bg-surface-container-highest dark:bg-surface-container-low rounded-full h-1.5 overflow-hidden">

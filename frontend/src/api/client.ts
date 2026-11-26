@@ -5,6 +5,7 @@
 
 const TOKEN_KEY = 'access_token'
 const REFRESH_KEY = 'refresh_token'
+let sessionController = new AbortController()
 let authSessionGeneration = 0
 let authSessionIdentity: string | null | undefined
 const authSessionListeners = new Set<(generation: number) => void>()
@@ -24,6 +25,9 @@ function syncAuthSession(token: string | null) {
   if (authSessionIdentity === undefined) { authSessionIdentity = identity; return }
   if (identity === authSessionIdentity) return
   authSessionIdentity = identity
+  sessionController.abort()
+  sessionController = new AbortController()
+  refreshPromise = null
   authSessionGeneration++
   authSessionListeners.forEach(listener => listener(authSessionGeneration))
 }
@@ -111,7 +115,7 @@ export const RATE_LIMIT_MESSAGE = '操作太频繁，请稍后再试'
 
 export class ApiError extends Error {
   code: number
-  constructor(code: number, message: string) {
+  constructor(code: number, message: string, public details?: unknown, public status: number = code) {
     super(message)
     this.code = code
     this.name = 'ApiError'
@@ -154,11 +158,13 @@ let refreshPromise: Promise<boolean> | null = null
 async function tryRefreshToken(): Promise<boolean> {
   const refresh = getRefreshToken()
   if (!refresh) return false
+  const generation = getAuthSessionGeneration()
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
         const res = await fetch(`${getApiBase()}/auth/refresh`, {
           method: 'POST',
+          signal: sessionController.signal,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refresh_token: refresh }),
         })
@@ -168,7 +174,7 @@ async function tryRefreshToken(): Promise<boolean> {
           refresh_token?: string
         }>
         const accessToken = body?.data?.access_token
-        if (!accessToken) return false
+        if (!accessToken || generation !== getAuthSessionGeneration()) return false
         setToken(accessToken)
         // 轮换式刷新：后端若下发新 refresh_token 则同步存储（字段不存在时行为不变）
         if (body?.data?.refresh_token) setRefreshToken(body.data.refresh_token)
@@ -176,17 +182,45 @@ async function tryRefreshToken(): Promise<boolean> {
       } catch {
         return false
       } finally {
-        refreshPromise = null
+        if (generation === getAuthSessionGeneration()) refreshPromise = null
       }
     })()
   }
   return refreshPromise
 }
 
-export async function apiRequest<T>(
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
+async function request<T>(path: string, init: RequestInit, binary: boolean): Promise<T> {
+  const generation = getAuthSessionGeneration()
+  const scope = sessionController.signal
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  scope.addEventListener('abort', abort)
+  init.signal?.addEventListener('abort', abort)
+  if (scope.aborted || init.signal?.aborted) abort()
+  try {
+    return await send<T>(path, { ...init, signal: controller.signal }, binary, generation)
+  } finally {
+    scope.removeEventListener('abort', abort)
+    init.signal?.removeEventListener('abort', abort)
+  }
+}
+
+export function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return request<T>(path, init, false)
+}
+
+export function apiBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  const base = new URL(getApiBase(), window.location.origin)
+  const prefix = base.pathname.replace(/\/$/, '')
+  const url = new URL(path.startsWith('/') && !path.startsWith(prefix + '/') && !path.startsWith('//')
+    ? prefix + path : path, base.origin)
+  if (url.origin !== base.origin || !url.pathname.startsWith(prefix + '/')) {
+    throw new Error('附件地址不属于当前工作区')
+  }
+  return request<Blob>(url.pathname.slice(prefix.length) + url.search, init, true)
+}
+
+async function send<T>(path: string, init: RequestInit, binary: boolean, generation: number): Promise<T> {
   const headers = new Headers(init.headers || {})
   if (
     !headers.has('Content-Type') &&
@@ -200,6 +234,7 @@ export async function apiRequest<T>(
 
   let res = await fetch(`${getApiBase()}${path}`, { ...init, headers })
 
+  if (generation !== getAuthSessionGeneration() || init.signal?.aborted) throw new DOMException('会话已变更', 'AbortError')
   // access_token 过期（15 分钟）时用 refresh_token 无感续期并重试一次。
   // /auth/ 下的接口（登录/注册/刷新本身）不参与，避免死循环。
   if (res.status === 401 && !path.startsWith('/auth/')) {
@@ -210,6 +245,8 @@ export async function apiRequest<T>(
     }
   }
 
+  if (generation !== getAuthSessionGeneration() || init.signal?.aborted) throw new DOMException('会话已变更', 'AbortError')
+  if (binary && res.ok) return await res.blob() as T
   if (res.status === 429) {
     throw new ApiError(429, RATE_LIMIT_MESSAGE)
   }
@@ -223,7 +260,8 @@ export async function apiRequest<T>(
     throw new ApiError(res.status, `HTTP ${res.status}`)
   }
 
-  if (res.status === 401) {
+  if (generation !== getAuthSessionGeneration() || init.signal?.aborted) throw new DOMException('会话已变更', 'AbortError')
+  if (res.status === 401 && !path.startsWith('/auth/')) {
     setToken(null)
     setRefreshToken(null)
     throw new ApiError(401, extractErrorMessage(body, 401) || '未登录或登录已过期')
@@ -231,7 +269,7 @@ export async function apiRequest<T>(
   // ResponseData 成功：HTTP 2xx 且 code===200（注册可能是 201）
   const businessOk = body?.code === undefined || body.code === 200
   if (!res.ok || !businessOk) {
-    throw new ApiError(extractErrorCode(body, res.status), extractErrorMessage(body, res.status))
+    throw new ApiError(extractErrorCode(body, res.status), extractErrorMessage(body, res.status), body?.detail ?? body?.data ?? body, res.status)
   }
   // 与 App 的 ApiClient 一致：有 data 则解包，否则保留原始对象（如 /push/status）。
   return (body && Object.prototype.hasOwnProperty.call(body, 'data') ? body.data : body) as T

@@ -41,6 +41,7 @@ const MobileNavigationContext = createContext<MobileNavigationContextValue | nul
 
 export interface MobileNavigationProviderProps {
   children: React.ReactNode;
+  onHistoryReturn?: (programmatic: boolean) => void;
   initialTab?: LegacyMobileTab;
   initialRoute?: Omit<MobileRoute, 'tab'> & { tab: LegacyMobileTab };
 }
@@ -49,7 +50,10 @@ export const MobileNavigationProvider: React.FC<MobileNavigationProviderProps> =
   children,
   initialTab = 'work',
   initialRoute,
+  onHistoryReturn,
 }) => {
+  const historyReturnRef = useRef(onHistoryReturn);
+  historyReturnRef.current = onHistoryReturn;
   const [currentTab, setCurrentTab] = useState<MobileTab>(() => initialRoute
     ? normalizeMobileRoute(initialRoute).tab : initialTab === 'ai' ? 'work' : initialTab);
 
@@ -84,7 +88,12 @@ export const MobileNavigationProvider: React.FC<MobileNavigationProviderProps> =
 
   const activeStack = stacks[currentTab];
   const activeRoute = activeStack[activeStack.length - 1] || createDefaultRoute(currentTab);
-  const isDetailOpen = activeStack.length > 1;
+  const origins = useRef(new WeakMap<MobileRoute, { tab: MobileTab; previous: MobileRoute[]; depth: number }>());
+  const origin = origins.current.get(activeRoute);
+  const originIndex = activeStack.findIndex(route => origins.current.has(route));
+  const stackDepth = originIndex < 0 ? activeStack.length - 1
+    : origins.current.get(activeStack[originIndex])!.depth + activeStack.length - originIndex;
+  const isDetailOpen = activeStack.length > 1 || !!origin;
 
   // 告知原生宿主是否开启返回拦截
   useEffect(() => {
@@ -98,10 +107,15 @@ export const MobileNavigationProvider: React.FC<MobileNavigationProviderProps> =
   const switchTab = useCallback(
     (tab: MobileTab) => {
       if (tab === currentTab) return;
-      // 切换 Tab 时保留已有栈与状态
+      if ((isDirty || overlay?.dirty) && activeRoute.screen !== 'record-progress') {
+        setDiscardModalOpen(true);
+        setPendingBackAction(() => () => { overlay?.onDismiss?.(); setOverlay(null); setCurrentTab(tab); });
+        return;
+      }
+      setIsDirty(false);
       setCurrentTab(tab);
     },
-    [currentTab],
+    [currentTab, isDirty, overlay, activeRoute.screen],
   );
 
   const push = useCallback(
@@ -120,6 +134,7 @@ export const MobileNavigationProvider: React.FC<MobileNavigationProviderProps> =
           params: routeConfig.params || {},
           title: routeConfig.title,
         };
+        if (targetTab !== currentTab) origins.current.set(newRoute, { tab: currentTab, previous: currentStack, depth: stackDepth });
         return {
           ...prev,
           [targetTab]: isTargetDefault
@@ -128,24 +143,19 @@ export const MobileNavigationProvider: React.FC<MobileNavigationProviderProps> =
         };
       });
     },
-    [currentTab],
+    [currentTab, stackDepth],
   );
 
   const pop = useCallback((): boolean => {
-    let popped = false;
-    setStacks((prev) => {
-      const currentStack = prev[currentTab];
-      if (currentStack.length > 1) {
-        popped = true;
-        return {
-          ...prev,
-          [currentTab]: currentStack.slice(0, -1),
-        };
-      }
-      return prev;
-    });
-    return popped;
-  }, [currentTab]);
+    if (origin) {
+      setStacks(prev => ({ ...prev, [currentTab]: origin.previous }));
+      setCurrentTab(origin.tab);
+      return true;
+    }
+    if (activeStack.length <= 1) return false;
+    setStacks(prev => ({ ...prev, [currentTab]: prev[currentTab].slice(0, -1) }));
+    return true;
+  }, [currentTab, activeStack.length, origin]);
 
   const replace = useCallback(
     (routeConfig: MobileRouteInput) => {
@@ -161,6 +171,8 @@ export const MobileNavigationProvider: React.FC<MobileNavigationProviderProps> =
           params: routeConfig.params || {},
           title: routeConfig.title,
         };
+        const previousOrigin = origins.current.get(currentStack[currentStack.length - 1]);
+        if (previousOrigin) origins.current.set(newRoute, previousOrigin);
         const updated = [...currentStack];
         updated[updated.length - 1] = newRoute;
         return {
@@ -237,7 +249,7 @@ export const MobileNavigationProvider: React.FC<MobileNavigationProviderProps> =
   }, [executeBack]);
 
   // 让浏览器历史条数追上/回落到页面栈深度
-  const desiredHistoryDepth = activeStack.length - 1 + (overlay ? 1 : 0);
+  const desiredHistoryDepth = stackDepth + (overlay ? 1 : 0);
   useEffect(() => {
     if (typeof window === 'undefined' || !window.history) return;
     const depth = historyDepthRef.current;
@@ -262,11 +274,13 @@ export const MobileNavigationProvider: React.FC<MobileNavigationProviderProps> =
     const handlePopState = () => {
       if (ignorePopStateRef.current) {
         ignorePopStateRef.current = false;
+        historyReturnRef.current?.(true);
         return;
       }
       // 没有我们压入的历史条目：栈空，不拦截，交给浏览器自己退出或后退
       if (historyDepthRef.current <= 0) return;
       historyDepthRef.current -= 1;
+      historyReturnRef.current?.(false);
       executeBackRef.current(false);
       // 若返回被拦截（如未保存确认），页面栈没变，触发一次同步把历史条目补回去
       setHistorySyncTick((t) => t + 1);

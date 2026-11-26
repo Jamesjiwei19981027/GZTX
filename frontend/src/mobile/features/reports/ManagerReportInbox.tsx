@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { getMyPermissions } from '../../../api/shell';
 import { parseApiDateTime } from '../../../utils/datetime';
 import { Project, UserProfile } from '../../../types';
 import { AppIcon } from '../../ui/AppIcon';
@@ -38,32 +39,34 @@ export const ManagerReportInbox: React.FC<ManagerReportInboxProps> = ({
   // 初始化权限检查与加载
   useEffect(() => {
     let cancelled = false;
+    setInboxReports([]);
+    setIsManager(null);
     if (!numericProjectId) return;
 
     setLoading(true);
     setError(null);
 
     Promise.all([
-      listReportInbox().catch(() => ({ items: [] as AgentReport[] })),
+      listReportInbox(),
+      getMyPermissions(numericProjectId).catch(() => null),
       listReportAgentBindings(numericProjectId).catch(() => ({ items: [] as any[] })),
     ])
-      .then(([inboxRes, bindingsRes]) => {
+      .then(([inboxRes, permissions, bindingsRes]) => {
         if (cancelled) return;
 
         // 判定是否是当前项目的管理者或有下属汇报
         const hasProjectBinding = (bindingsRes.items || []).some(
           (b: any) => b.role === 'project' && String(b.user_id) === String(user.id),
         );
-        const hasInboxItems = (inboxRes.items || []).length > 0;
+        const projectBindings = new Set(bindingsRes.items.map(binding => binding.id));
+        const scopedInbox = inboxRes.items.filter(report => report.project_id != null
+          ? report.project_id === numericProjectId : projectBindings.has(report.binding_id));
+        const hasInboxItems = scopedInbox.length > 0;
         const managerRole =
-          hasProjectBinding ||
-          hasInboxItems ||
-          user.role === 'Admin' ||
-          user.role === 'Owner' ||
-          user.role === 'PM';
+          hasProjectBinding || hasInboxItems || Boolean(permissions?.is_pm || permissions?.is_superadmin);
 
         setIsManager(managerRole);
-        setInboxReports(inboxRes.items || []);
+        setInboxReports(scopedInbox);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : '加载收件箱失败');
@@ -102,7 +105,10 @@ export const ManagerReportInbox: React.FC<ManagerReportInboxProps> = ({
   };
 
   // 过滤报告列表
-  const filteredList = inboxReports.filter((r) => {
+  const selectedInbox = activeTab === 'direct'
+    ? inboxReports.filter(report => String(report.parent_user_id) === String(user.id))
+    : inboxReports;
+  const filteredList = selectedInbox.filter((r) => {
     // 依项目过滤（如果是单项目收件箱）
     if (numericProjectId && r.project_id && Number(r.project_id) !== numericProjectId) {
       return false;
@@ -117,8 +123,8 @@ export const ManagerReportInbox: React.FC<ManagerReportInboxProps> = ({
     return true;
   });
 
-  const unreadCount = inboxReports.filter((r) => !r.read && !r.read_at).length;
-  const totalCount = inboxReports.length;
+  const unreadCount = selectedInbox.filter((r) => !r.read && !r.read_at).length;
+  const totalCount = selectedInbox.length;
 
   // 普通成员越权防御
   if (isManager === false) {

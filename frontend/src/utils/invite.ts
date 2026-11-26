@@ -26,6 +26,10 @@ export function readInviteToken(): string | null {
   return sessionStorage.getItem(INVITE_KEY);
 }
 
+export function rememberInviteToken(token: string): void {
+  sessionStorage.setItem(INVITE_KEY, token);
+}
+
 export function clearInviteToken(): void {
   if (typeof window === 'undefined') return;
   sessionStorage.removeItem(INVITE_KEY);

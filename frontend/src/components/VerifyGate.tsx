@@ -160,6 +160,7 @@ export function VerifyGate({
   const [status, setStatus] = useState<VerificationStatus | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
+  const [attempt, setAttempt] = useState(0)
   const isSatisfied = (st: VerificationStatus | null) => {
     if (!st) return false
     if (required === 'phone' && phoneRequired) return Boolean(st.phone_verified && st.email_verified)
@@ -167,16 +168,20 @@ export function VerifyGate({
   }
 
   useEffect(() => {
+    let current = true
+    setLoadError(null)
     void (async () => {
       try {
         const st = await getVerificationStatus()
+        if (!current) return
         setStatus(st)
         if (isSatisfied(st)) onVerified()
       } catch (e) {
-        setLoadError(e instanceof ApiError ? e.message : zh ? '加载失败' : 'Load failed')
+        if (current) setLoadError(e instanceof ApiError ? e.message : zh ? '加载失败' : 'Load failed')
       }
     })()
-  }, [onVerified, zh, required, phoneRequired])
+    return () => { current = false }
+  }, [onVerified, zh, required, phoneRequired, attempt])
 
   async function handleDone(st: VerificationStatus) {
     setStatus(st)
@@ -214,7 +219,7 @@ export function VerifyGate({
           </p>
         </div>
 
-        {loadError && <p className="text-sm text-error">{loadError}</p>}
+        {loadError && <p className="text-sm text-error">{loadError} <button className="underline" onClick={() => setAttempt(v => v + 1)}>重试</button></p>}
 
         {status && (
           <div className="space-y-4">

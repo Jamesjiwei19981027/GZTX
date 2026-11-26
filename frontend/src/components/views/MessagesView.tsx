@@ -67,7 +67,9 @@ type CallSignal = {
   message?: string;
 };
 
-export const MessagesView: React.FC<MessagesViewProps> = ({
+export const MessagesView: React.FC<MessagesViewProps> = props => <CompanyMessages key={String(props.companyId)} {...props} />;
+
+const CompanyMessages: React.FC<MessagesViewProps> = ({
   user,
   lang,
   companyId,
@@ -80,7 +82,6 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [channelMap, setChannelMap] = useState<Record<string, number>>({});
   const [activeChannel, setActiveChannel] = useState<'general' | 'project' | 'direct'>('general');
-  const [inputText, setInputText] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -92,8 +93,19 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   const [rightTab, setRightTab] = useState<'files' | 'tasks' | 'about'>('tasks');
   const [files, setFiles] = useState<CollabFile[]>([]);
   const [pinnedLinks, setPinnedLinks] = useState<{ id: number; title: string; url: string }[]>([]);
-  const [attachmentUrl, setAttachmentUrl] = useState('');
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  type Draft = { text: string; url: string; files: File[]; error?: string };
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const draftKey = JSON.stringify([companyId, activeChannel, activeChannel === 'direct' ? activeConversationId : activeChannel === 'project' ? projectId : 'general']);
+  const currentDraftKey = useRef(draftKey);
+  currentDraftKey.current = draftKey;
+  const draft = drafts[draftKey] ?? { text: '', url: '', files: [] };
+  const { text: inputText, url: attachmentUrl, files: selectedFiles } = draft;
+  const changeDraft = (change: Partial<Draft>) => setDrafts(previous => ({
+    ...previous, [draftKey]: { ...draft, ...previous[draftKey], error: undefined, ...change },
+  }));
+  const [pinForm, setPinForm] = useState(false);
+  const [pinTitle, setPinTitle] = useState('');
+  const [pinUrl, setPinUrl] = useState('');
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [activityItems, setActivityItems] = useState<{ id: number; type: string; title: string; created_at?: string }[]>([]);
@@ -123,8 +135,8 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   const [loadingOlder, setLoadingOlder] = useState(false);
 
   const channels = [
-    { id: 'general' as const, labelZh: '# 全员交流大厅', labelEn: '# general', icon: 'tag' },
-    { id: 'project' as const, labelZh: '# 项目冲刺组', labelEn: '# project', icon: 'tag' },
+    { id: 'general' as const, labelZh: '# 公司频道', labelEn: '# general', icon: 'tag' },
+    { id: 'project' as const, labelZh: '# 当前项目频道', labelEn: '# project', icon: 'tag' },
     { id: 'direct' as const, labelZh: '@ 私信与提及', labelEn: '@ direct', icon: 'alternate_email' },
   ];
 
@@ -361,7 +373,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
       setCallConfig(null);
       return;
     }
-    void getCallConfig(companyId).then((config) => setCallConfig(config)).catch(() => setCallConfig({ configured: false, message: 'STUN/TURN not configured' }));
+    void getCallConfig(companyId).then((config) => setCallConfig(config)).catch(() => setCallConfig({ configured: false, message: '企业通话服务尚未配置' }));
   }, [companyId]);
 
   const filteredMessages = messages.filter((msg) => {
@@ -375,7 +387,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     e.preventDefault();
     if (!inputText.trim() && selectedFiles.length === 0 && !attachmentUrl.trim()) return;
     const text = inputText.trim();
-    setInputText('');
+    if (uploadingFiles) return;
 
     if (!companyId || (activeChannel !== 'direct' && !channelMap[activeChannel])) {
       setError(lang === 'zh' ? '当前没有可用的公司频道' : 'No company channel is available');
@@ -388,7 +400,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
       if (activeChannel === 'direct') {
         const conversationId = activeConversationId;
         if (!conversationId) {
-          setInputText(text);
+
           setNewChatOpen(true);
           throw new Error(lang === 'zh' ? '请先选择工作联系人' : 'Choose a work contact first');
         } else {
@@ -401,15 +413,20 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         if (attachments.length || fileIds.length) await postChannelMessageWithAttachments(channelId, text, attachments, fileIds);
         else await postChannelMessage(channelId, text);
       }
-      setAttachmentUrl('');
-      setSelectedFiles([]);
+      setDrafts(previous => {
+        if (previous[draftKey] !== draft) return previous;
+        const next = { ...previous }; delete next[draftKey]; return next;
+      });
+      if (currentDraftKey.current !== draftKey) { setUploadingFiles(false); return; }
       if (fileInputRef.current) fileInputRef.current.value = '';
       setShowEmojiPicker(false);
       await load();
       setUploadingFiles(false);
     } catch (err) {
       setUploadingFiles(false);
-      setError(err instanceof Error ? err.message : '发送失败');
+      setDrafts(previous => ({ ...previous, [draftKey]: {
+        ...(previous[draftKey] ?? draft), error: err instanceof Error ? err.message : '发送失败，请重试',
+      } }));
     }
   };
 
@@ -492,7 +509,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         setCallConfig((previous) => ({
           configured: previous?.configured ?? payload.ice_servers!.length > 0,
           ice_servers: payload.ice_servers!,
-          message: previous?.message || (payload.ice_servers!.length ? 'ICE servers ready' : 'STUN/TURN is not configured'),
+          message: previous?.message || (payload.ice_servers!.length ? '通话服务可用' : '企业通话服务尚未配置'),
         }));
       }
       const localUserId = Number(payload.user_id ?? user.id);
@@ -674,7 +691,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   };
 
   const appendEmoji = (emoji: string) => {
-    setInputText((value) => `${value}${emoji}`);
+    changeDraft({text: inputText + emoji});
     setShowEmojiPicker(false);
   };
 
@@ -721,9 +738,9 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
           <span className="font-medium text-primary tabular-nums">{callMode === 'video' ? 'Video call' : 'Voice call'} · {callParticipants.length} participant(s)</span>
           {remoteConnected && <span className="text-[#2f7d4f]">Connected</span>}
           {!remoteConnected && <span className="text-on-surface-variant">Waiting for peer…</span>}
-          {!callConfig?.configured && <span className="text-[#a86412]">STUN/TURN not configured; local browser defaults may be limited.</span>}
-          {callConfig?.configured && <span className="text-on-surface-variant">ICE servers ready</span>}
-          <button type="button" onClick={endCall} className="ml-auto px-3 py-2 rounded-lg bg-error text-on-error font-medium tabular-nums">End</button>
+          {!callConfig?.configured && <span className="text-[#a86412]">企业通话服务尚未配置，请联系管理员。</span>}
+          {callConfig?.configured && <span className="text-on-surface-variant">通话服务可用</span>}
+          <button type="button" onClick={endCall} className="ml-auto px-3 py-2 rounded-lg bg-error text-on-error font-medium tabular-nums">结束通话</button>
         </div>
         <div className="flex gap-2 w-full">
           <video ref={localMediaRef} autoPlay muted playsInline className={callMode === 'video' ? 'w-32 h-20 rounded-lg bg-black object-cover' : 'hidden'} aria-label="Local video preview" />
@@ -744,6 +761,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
       {communicationSummary && (
         <section className="px-4 py-3 rounded-xl bg-primary/5 border border-primary/20 text-sm space-y-1">
           <div className="font-medium text-primary tabular-nums">AI 聊天总结 · {communicationSummary.source_count} 条来源</div>
+          <button className="float-right text-xs" onClick={() => setCommunicationSummary(null)}>关闭总结</button>
           <p className="whitespace-pre-wrap text-on-surface">{communicationSummary.summary_text}</p>
           <div className="text-xs text-on-surface-variant">生成方式：{communicationSummary.provider}</div>
         </section>
@@ -864,18 +882,18 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
           <form onSubmit={(e) => void handleSendMessage(e)} className="p-4 border-t border-outline-variant/30 flex gap-2">
             <input
               value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
+              onChange={(e) => changeDraft({ text: e.target.value })}
               placeholder={lang === 'zh' ? '输入消息…' : 'Type a message…'}
                className="flex-1 px-4 py-2 rounded-lg bg-surface-container border border-outline-variant/40 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
              />
-             <input ref={fileInputRef} type="file" multiple className="hidden" onChange={(event) => setSelectedFiles(Array.from(event.target.files || []))} />
+             {draft.error && <span role="alert" className="text-error text-xs">{draft.error}，可再次发送</span>}
+             <input key={draftKey} ref={fileInputRef} type="file" multiple className="hidden" onChange={(event) => changeDraft({ files: Array.from(event.target.files || []) })} />
              <div className="relative">
                <button type="button" onClick={() => setShowEmojiPicker((value) => !value)} className="px-2 py-2 rounded-lg border border-outline-variant text-on-surface-variant" title={lang === 'zh' ? '表情' : 'Emoji'}>😊</button>
                {showEmojiPicker && <div className="absolute bottom-12 right-0 z-20 p-2 rounded-xl bg-surface-container-lowest dark:bg-surface-container border border-outline-variant shadow-sm dark:shadow-none flex gap-1">{['😀', '👍', '🎉', '✅', '🙏', '🔥'].map((emoji) => <button key={emoji} type="button" onClick={() => appendEmoji(emoji)} className="p-2 hover:bg-surface-container rounded">{emoji}</button>)}</div>}
              </div>
              <button type="button" onClick={() => fileInputRef.current?.click()} className="px-2 py-2 rounded-lg border border-outline-variant text-on-surface-variant" title={lang === 'zh' ? '上传文件' : 'Upload file'}><span className="material-symbols-outlined text-[18px]">attach_file</span></button>
-            <input value={attachmentUrl} onChange={(e) => setAttachmentUrl(e.target.value)} placeholder={lang === 'zh' ? '附件链接（可选）' : 'Attachment URL'} className="hidden xl:block w-36 px-2 py-2 rounded-lg bg-surface-container border border-outline-variant/40 text-xs" />
-            <button type="button" onClick={() => setAttachmentUrl(window.prompt(lang === 'zh' ? '输入附件 URL' : 'Attachment URL') || '')} className="px-2 py-2 rounded-lg border border-outline-variant text-on-surface-variant" title={lang === 'zh' ? '添加附件' : 'Attach'}><span className="material-symbols-outlined text-[18px]">attach_file</span></button>
+            <input value={attachmentUrl} onChange={(e) => changeDraft({ url: e.target.value })} placeholder={lang === 'zh' ? '附件链接（可选）' : 'Attachment URL'} className="w-28 px-2 py-2 rounded-lg bg-surface-container border border-outline-variant/40 text-xs" />
              {selectedFiles.length > 0 && <span className="absolute -mt-10 ml-2 max-w-[220px] truncate text-xs text-on-surface-variant">{selectedFiles.map((file) => file.name).join(', ')}</span>}
              <button
                type="submit"
@@ -909,7 +927,21 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
           </div>
           <div className="pt-4 border-t border-outline-variant/30">
             <div className="flex gap-1 mb-3">{(['files', 'tasks', 'about'] as const).map((tab) => <button key={tab} type="button" onClick={() => setRightTab(tab)} className={`px-2 py-1 rounded-lg text-xs font-medium ${rightTab === tab ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant'}`}>{tab === 'files' ? (lang === 'zh' ? '文件' : 'Files') : tab === 'tasks' ? (lang === 'zh' ? '任务' : 'Tasks') : (lang === 'zh' ? '关于' : 'About')}</button>)}</div>
-            {rightTab === 'files' && <div className="space-y-2">{files.length ? files.map((file, index) => <button key={`${file.message_id || file.id}-${index}`} type="button" onClick={() => void handleDownload(file)} className="w-full text-left block p-2 rounded-lg bg-surface-container text-xs text-primary truncate">{file.original_name || 'shared file'}</button>) : <p className="text-xs text-on-surface-variant">{lang === 'zh' ? '暂无最近分享文件' : 'No shared files yet'}</p>}{pinnedLinks.map((link) => <a key={link.id} href={link.url} target="_blank" rel="noreferrer" className="block p-2 rounded-lg bg-primary/5 text-xs text-primary truncate">📌 {link.title}</a>)}{channelMap[activeChannel] && <button type="button" onClick={() => { const title = window.prompt(lang === 'zh' ? '链接标题' : 'Link title'); const url = window.prompt(lang === 'zh' ? '链接 URL' : 'Link URL'); if (title && url) void createPinnedLink(channelMap[activeChannel], { title, url }).then((link) => setPinnedLinks((prev) => [link, ...prev])); }} className="text-xs font-medium text-primary tabular-nums">+ {lang === 'zh' ? '固定链接' : 'Pin link'}</button>}</div>}
+            {pinForm && <form className="space-y-2" onSubmit={async event => {
+              event.preventDefault();
+              const channel = channelMap[activeChannel];
+              if (!channel || !pinTitle.trim() || !/^https?:\/\//i.test(pinUrl)) return;
+              try {
+                const link = await createPinnedLink(channel, { title: pinTitle.trim(), url: pinUrl.trim() });
+                if (currentDraftKey.current === draftKey) setPinnedLinks(previous => [link, ...previous]);
+                setPinForm(false); setPinTitle(''); setPinUrl('');
+              } catch (err) { setError(err instanceof Error ? err.message : '保存失败'); }
+            }}>
+              <input required placeholder="链接标题" value={pinTitle} onChange={e => setPinTitle(e.target.value)} />
+              <input required type="url" placeholder="网页地址" value={pinUrl} onChange={e => setPinUrl(e.target.value)} />
+              <button type="submit">保存链接</button> <button type="button" onClick={() => setPinForm(false)}>取消</button>
+            </form>}
+            {rightTab === 'files' && <div className="space-y-2">{files.length ? files.map((file, index) => <button key={`${file.message_id || file.id}-${index}`} type="button" onClick={() => void handleDownload(file)} className="w-full text-left block p-2 rounded-lg bg-surface-container text-xs text-primary truncate">{file.original_name || 'shared file'}</button>) : <p className="text-xs text-on-surface-variant">{lang === 'zh' ? '暂无最近分享文件' : 'No shared files yet'}</p>}{pinnedLinks.map((link) => <a key={link.id} href={link.url} target="_blank" rel="noreferrer" className="block p-2 rounded-lg bg-primary/5 text-xs text-primary truncate">📌 {link.title}</a>)}{channelMap[activeChannel] && <button type="button" onClick={() => setPinForm(true)} className="text-xs text-primary">+ 固定链接</button>}</div>}
             {rightTab === 'tasks' && <>
             <h2 className="text-sm font-medium text-on-surface tabular-nums">{lang === 'zh' ? '项目任务' : 'Project tasks'}</h2>
             <div className="space-y-2 mt-3">

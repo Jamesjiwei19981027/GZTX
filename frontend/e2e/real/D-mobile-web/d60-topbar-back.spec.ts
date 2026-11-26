@@ -35,7 +35,7 @@ async function openProjectOverview(page: any, name: string) {
 type Case = { name: string; go: (p: any, st: any) => Promise<void> }
 const cases: Case[] = [
   { name: '项目详情', go: async (p, st) => { await openProjectOverview(p, st.projectName) } },
-  { name: '项目详情>成员邀请', go: async (p, st) => { await openProjectOverview(p, st.projectName); await p.getByText('邀请新成员加入').click() } },
+  { name: '项目详情>成员邀请', go: async (p, st) => { await openProjectOverview(p, st.projectName); await p.getByRole('button', {name:'邀请成员', exact:true}).click() } },
   { name: '项目详情>项目设置', go: async (p, st) => { await openProjectOverview(p, st.projectName); await p.getByRole('button', { name: '项目设置' }).click() } },
   { name: '工作>完整日历', go: async (p) => { await p.getByRole('button', { name: '完整日历' }).click() } },
   { name: '工作>统计详情', go: async (p) => { await p.getByRole('button', { name: '展开统计详情' }).click() } },

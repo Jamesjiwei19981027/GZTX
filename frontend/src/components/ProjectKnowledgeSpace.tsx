@@ -7,11 +7,12 @@ import {
   type ProjectKnowledgePage, type ProjectKnowledgeCatalog, type ProjectKnowledgeSummary,
 } from '../api/projectKnowledge'
 import type { PersonalKnowledgeEntryInput } from '../api/personalKnowledge'
+import { KnowledgeSourceDialog, type KnowledgeSource } from './KnowledgeSourceDialog'
 import './ProjectKnowledgeSpace.css'
 import { KnowledgeDialog } from './KnowledgeDialog'
 import { AutoGrowingTextarea } from './AutoGrowingTextarea'
 
-export type ProjectKnowledgeSpaceProps = { projectId: number; userId?: string; onSaved: () => void; active?: boolean }
+export type ProjectKnowledgeSpaceProps = { projectId: number; userId?: string; onSaved: () => void; initialPageId?: number; active?: boolean }
 type SourceFact = { package_id?: number; text?: string; quote?: string; source_name?: string; line_start?: number; line_end?: number }
 type SourceNode = Node<{ title: string; kind: 'page' | 'package' }, 'source'>
 const factsOf = (page: ProjectKnowledgePage): SourceFact[] => Array.isArray(page.meta?.facts) ? page.meta.facts.filter(value => value && typeof value === 'object') as SourceFact[] : []
@@ -29,14 +30,16 @@ export function ProjectKnowledgeSpace(props: ProjectKnowledgeSpaceProps) {
   return React.createElement(ProjectKnowledgeScope, { ...props, key: `${props.userId ?? 'authenticated'}:${props.projectId}` })
 }
 
-function ProjectKnowledgeScope({ projectId, userId, onSaved, active = true }: ProjectKnowledgeSpaceProps) {
+function ProjectKnowledgeScope({ projectId, userId, onSaved, initialPageId, active = true }: ProjectKnowledgeSpaceProps) {
   const [catalog, setCatalog] = useState<ProjectKnowledgeCatalog | null>(null)
   const [loading, setLoading] = useState(true)
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [selected, setSelected] = useState<number[]>([])
-  const [openedId, setOpenedId] = useState<number | null>(null)
+  const [openedId, setOpenedId] = useState<number | null>(initialPageId ?? null)
+  const [source, setSource] = useState<KnowledgeSource | null>(null)
+  useEffect(() => { if (initialPageId) setOpenedId(initialPageId) }, [initialPageId])
   const [instruction, setInstruction] = useState('')
   const [showGraph, setShowGraph] = useState(false)
   const [nodes, setNodes] = useState<SourceNode[]>([])
@@ -69,7 +72,7 @@ function ProjectKnowledgeScope({ projectId, userId, onSaved, active = true }: Pr
       if (!alive.current || version !== readVersion.current) return
       if (result.scope.project_id !== projectId || (userId && String(result.scope.owner_user_id) !== userId)) throw new Error('项目知识归属不匹配，请重新选择项目。')
       setCatalog(result)
-      if (restore) {
+      if (restore && !initialPageId) {
         let previousId: string | null = null
         try { previousId = sessionStorage.getItem(storageKey) } catch { /* A blocked session store does not prevent normal use. */ }
         if (previousId && /^[1-9]\d*$/.test(previousId)) {
@@ -127,6 +130,7 @@ function ProjectKnowledgeScope({ projectId, userId, onSaved, active = true }: Pr
   function generate(event: React.FormEvent) {
     event.preventDefault()
     if (!canSummarize || !pages.length) return
+    if ((selected.length || pages.length) > 20) { setError('每批最多整理 20 份，请在资料清单中选择本批资料。'); return }
     void operate('generate', () => generateProjectKnowledgeSummary(projectId, selected.length ? selected : pages.map(page => page.id), instruction.trim()), result => { preview(result); rememberSummary(result.id); setNotice('总结已准备好，确认后即可存入我的知识。') })
   }
   function save(event: React.FormEvent) {
@@ -148,7 +152,7 @@ function ProjectKnowledgeScope({ projectId, userId, onSaved, active = true }: Pr
     {!summaryOpen && !opened && error && <div role="alert" className="pjk-error"><span>{error}</span><button type="button" disabled={disabled} onClick={() => void load()}>重新读取</button></div>}
     <div role="status" aria-live="polite" className="pjk-status">{loading ? '正在读取项目知识…' : pending === 'generate' ? '我的 AI 正在整理，请稍候…' : pending === 'save' ? '正在存入我的知识…' : pending === 'grant' ? '正在更新授权…' : notice}</div>
     {catalog && <>
-      <form className="pjk-generate pjk-generate-top" onSubmit={generate}><div className="pjk-section-heading"><h3>让 AI 帮我整理</h3><span>{selected.length ? `已选 ${selected.length} 份资料` : '默认整理全部共享资料'}</span></div>{!canSummarize && <p className="pjk-permission">请联系项目经理开通 AI 总结权限。</p>}<button type="submit" className="pjk-primary" disabled={disabled || !canSummarize || !pages.length}>{pending === 'generate' ? 'AI 正在整理…' : 'AI 总结到我的知识'}</button>{summary && <button type="button" onClick={() => { setSummaryOpen(true); setError('') }}>继续查看总结</button>}<details><summary>补充整理要求</summary><label>整理要求（可选）<textarea aria-label="整理要求" rows={2} value={instruction} disabled={disabled} onChange={event => setInstruction(event.target.value)} placeholder="例如：提炼验收要点" maxLength={2000} /></label></details></form>
+      <form className="pjk-generate pjk-generate-top" onSubmit={generate}><div className="pjk-section-heading"><h3>让 AI 帮我整理</h3><span>{selected.length ? `已选 ${selected.length} 份资料` : '默认整理全部共享资料'}</span></div>{pages.length > 20 && <p>项目共 {pages.length} 份资料，每批最多 20 份。请勾选本次需要整理的资料。</p>}{!canSummarize && <p className="pjk-permission">请联系项目经理开通 AI 总结权限。</p>}<button type="submit" className="pjk-primary" disabled={disabled || !canSummarize || !pages.length}>{pending === 'generate' ? 'AI 正在整理…' : 'AI 总结到我的知识'}</button>{summary && <button type="button" onClick={() => { setSummaryOpen(true); setError('') }}>继续查看总结</button>}<details><summary>补充整理要求</summary><label>整理要求（可选）<textarea aria-label="整理要求" rows={2} value={instruction} disabled={disabled} onChange={event => setInstruction(event.target.value)} placeholder="例如：提炼验收要点" maxLength={2000} /></label></details></form>
       {catalog.permissions.can_manage_grants && <details className="pjk-grants"><summary>管理总结授权</summary><p>授权成员使用自己的 AI 整理本项目共享知识。</p><ul>{catalog.members.map(member => <li key={member.user_id}><div><strong className="font-medium">{member.name}</strong><small>{member.is_manager ? '项目经理 · 默认授权' : '当前项目成员'}</small></div><label><input type="checkbox" aria-label={`允许 ${member.name} 总结项目知识`} checked={member.can_summarize} disabled={disabled || member.is_manager} onChange={event => {
         const requested = event.target.checked
         void operate('grant', () => setProjectKnowledgeGrant(projectId, member.user_id, requested), result => { setCatalog(previous => previous ? { ...previous, members: previous.members.map(item => item.user_id === result.user_id ? result : item), permissions: result.user_id === Number(userId) ? { ...previous.permissions, can_summarize: result.can_summarize } : previous.permissions } : previous); setNotice('总结授权已更新') })
@@ -159,8 +163,9 @@ function ProjectKnowledgeScope({ projectId, userId, onSaved, active = true }: Pr
       </div>
       {active && opened && !summaryOpen && <KnowledgeDialog title="查看项目资料" onClose={() => setOpenedId(null)}>{pageDetails}{errorPanel}</KnowledgeDialog>}
       </div>
-      <div className="pjk-graph-section"><button type="button" aria-expanded={showGraph} onClick={() => setShowGraph(previous => !previous)}>来源关系图</button><p>连线来自共享资料中的明确引用。拖动卡片可调整视图。</p>{showGraph && <div className="pjk-graph" aria-label="项目知识来源图"><ReactFlow<SourceNode> nodes={nodes} edges={graph.edges} nodeTypes={nodeTypes} fitView panOnDrag={false} fitViewOptions={{ padding: 0.2, maxZoom: 1 }} minZoom={0.2} maxZoom={2} nodesDraggable nodesConnectable={false} nodeDragThreshold={0} deleteKeyCode={null} onNodesChange={changes => setNodes(previous => applyNodeChanges(changes, previous))} onNodeDrag={(_, node) => setNodes(previous => previous.map(item => item.id === node.id ? { ...item, position: node.position } : item))} onNodeDragStop={(_, node) => setNodes(previous => previous.map(item => item.id === node.id ? { ...item, position: node.position } : item))} onNodeClick={(_, node) => { if (node.id.startsWith('page:')) setOpenedId(Number(node.id.slice(5))) }} proOptions={{ hideAttribution: true }}><Background gap={24} /><Controls showInteractive={false} /></ReactFlow></div>}</div>
+      <div className="pjk-graph-section"><button type="button" aria-expanded={showGraph} onClick={() => setShowGraph(previous => !previous)}>来源关系图</button><p>连线来自共享资料中的明确引用。拖动卡片可调整视图。</p>{showGraph && <div className="pjk-graph" aria-label="项目知识来源图"><ReactFlow<SourceNode> nodes={nodes} edges={graph.edges} nodeTypes={nodeTypes} fitView panOnDrag={false} fitViewOptions={{ padding: 0.2, maxZoom: 1 }} minZoom={0.2} maxZoom={2} nodesDraggable nodesConnectable={false} nodeDragThreshold={0} deleteKeyCode={null} onNodesChange={changes => setNodes(previous => applyNodeChanges(changes, previous))} onNodeDrag={(_, node) => setNodes(previous => previous.map(item => item.id === node.id ? { ...item, position: node.position } : item))} onNodeDragStop={(_, node) => setNodes(previous => previous.map(item => item.id === node.id ? { ...item, position: node.position } : item))} onNodeClick={(_, node) => { if (node.id.startsWith('page:')) setOpenedId(Number(node.id.slice(5))); else if (node.id.startsWith('package:')) setSource({ source_type: 'evidence_package', source_id: Number(node.id.slice(8)), source_ref: {} }) }} proOptions={{ hideAttribution: true }}><Background gap={24} /><Controls showInteractive={false} /></ReactFlow></div>}</div>
     </>}
+    {active && source && <KnowledgeSourceDialog source={source} projectId={projectId} onClose={() => setSource(null)}/>}
     {active && summary && summaryOpen && <KnowledgeDialog title="确认 AI 总结" dirty={draftTitle !== summary.title || draftBody !== summary.body_text || !!draftTags} onClose={() => preview(summary, false)}><section className="pjk-preview project-knowledge" aria-label="我的总结草稿"><div className="pjk-section-heading"><h3>总结草稿</h3><span>{summary.status === 'saved' ? '已保存' : '仅自己可见'}</span></div><p className="pjk-muted">可以直接保存，也可以补充自己的想法。</p>{errorPanel}<form onSubmit={save}><label>总结标题<input aria-label="总结标题" value={draftTitle} disabled={!!pending} required maxLength={300} onChange={event => setDraftTitle(event.target.value)} /></label><label>总结正文<AutoGrowingTextarea aria-label="总结正文" value={draftBody} disabled={!!pending} rows={5} maxRows={12} onChange={event => setDraftBody(event.target.value)} /></label><details><summary>标签与来源</summary><label>总结标签<input aria-label="总结标签" value={draftTags} disabled={!!pending} placeholder="例如：验收，交付" onChange={event => setDraftTags(event.target.value)} /></label><section className="pjk-summary-sources" aria-label="总结来源引用"><h4>原始依据</h4><ul>{summary.sources.map((source, index) => <li key={`${source.page_id}:${index}`}><button type="button" onClick={() => setOpenedId(source.page_id)}>{source.title}</button><blockquote>{source.quote}</blockquote></li>)}</ul>{pageDetails}</section></details><div className="knowledge-save-row"><button type="submit" className="pjk-primary" disabled={disabled || !canSummarize || !draftTitle.trim()}>确认存入我的知识</button></div></form></section></KnowledgeDialog>}
   </section>
 }

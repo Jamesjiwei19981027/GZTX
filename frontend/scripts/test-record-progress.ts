@@ -20,6 +20,8 @@ const base = { text: ' 第一行\n第二行 ', companyId: 1, projectId: 7, nodeI
   assert.equal(await saveRecordProgress('knowledge', base, deps), '已存为个人知识');
   assert.deepEqual(calls, ['draft:7:第一行\n第二行', 'evidence:9:3,4', 'knowledge:7:第一行']);
 
+  await assert.rejects(() => saveRecordProgress('report_draft', { ...base, projectId: 0 }, deps), /请选择有效的公司与项目/);
+
   // 证据未选事项：提示并且不调用接口
   calls.length = 0;
   await assert.rejects(() => saveRecordProgress('evidence', { ...base, nodeId: null }, deps), /先选择关联事项/);
@@ -49,8 +51,8 @@ const base = { text: ' 第一行\n第二行 ', companyId: 1, projectId: 7, nodeI
   assert.match(screen, /去我的汇报查看/);
   assert.match(screen, /saveProgressNoteAsDraft/);
   assert.doesNotMatch(screen, /agentChat/);
-  assert.match(read('../src/mobile/navigation/MobileRouteOutlet.tsx'), /onViewReports=\{\(\) => push\(\{ screen: 'ai-report-create'/);
-  assert.match(read('../src/App.tsx'), /onViewReports=\{\(\) => \{ setRecordProgressOpen\(false\)/);
+  assert.match(read('../src/mobile/navigation/MobileRouteOutlet.tsx'), /onViewReports=\{projectId =>[^\n]*screen: 'ai-report-create'[^\n]*params: \{ projectId \}/);
+  assert.match(read('../src/App.tsx'), /onViewReports=\{projectId =>[^\n]*setCurrentProject\(project\)[^\n]*setRecordProgressOpen\(false\)/);
   assert.match(read('../src/components/views/ReportsView.tsx'), /listMyReports\(numericProjectId\)/);
   assert.match(read('../src/mobile/features/reports/MyReportEditor.tsx'), /listMyReports\(numericProjectId\)/);
 

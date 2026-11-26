@@ -78,7 +78,7 @@ try {
       await page.getByLabel('截止日期', { exact: true }).fill(dates.tomorrow);
       await page.getByLabel('截止时刻', { exact: true }).fill('14:45');
       const saved = page.waitForResponse(response => response.url().endsWith(`/api/v1/tasks/${fixture.id}`) && response.request().method() === 'PUT');
-      await tap(page.getByRole('button', { name: mobile ? '确认更新任务' : '保存日程', exact: true }));
+      await tap(page.getByRole('button', { name: mobile ? '确认更新任务' : '保存修改', exact: true }));
       const savedResponse = await saved;
       expect(savedResponse.ok(), `${savedResponse.status()} ${await savedResponse.text()}`).toBe(true);
       if (!mobile) await tap(page.getByRole('button', { name: '关闭任务详情', exact: true }));

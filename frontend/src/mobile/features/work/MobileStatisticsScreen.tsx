@@ -1,5 +1,5 @@
+import { useTaskStatistics } from '../../../utils/taskStatistics';
 import React, { useEffect, useState, useMemo } from 'react';
-import { getTaskStats, getTaskTrend } from '../../../api/shell';
 import { Task, Language, TeamMember } from '../../../types';
 import { AppIcon } from '../../ui/AppIcon';
 import { MobileListGroup, MobileListItem } from '../../ui/MobileList';
@@ -23,43 +23,9 @@ export const MobileStatisticsScreen: React.FC<MobileStatisticsScreenProps> = ({
   lang = 'zh',
 }) => {
   const [period, setPeriod] = useState<Period>('week');
-  const [stats, setStats] = useState<{
-    total: number;
-    completed: number;
-    pending: number;
-    in_progress: number;
-    overdue: number;
-  } | null>(null);
-  const [trend, setTrend] = useState<{ date: string; created: number; completed: number }[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    const fetchStats = async () => {
-      setLoading(true);
-      setStats(null); setTrend([]); setError(false);
-      try {
-        const [statsData, trendData] = await Promise.all([
-          getTaskStats(period, projectId),
-          getTaskTrend(period, projectId),
-        ]);
-        if (active) {
-          setStats(statsData);
-          setTrend(trendData.series || []);
-        }
-      } catch {
-        if (active) setError(true);
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    fetchStats();
-    return () => {
-      active = false;
-    };
-  }, [period, tasks, projectId, attempt]);
+  const {result,error,loading,periodTasks,notes,retry} = useTaskStatistics(projectId, tasks, period, 'project_tasks');
+  const stats = result?.stats;
+  const trend = result?.trend.series ?? [];
 
   // 团队负载分布（基于当前可见任务与成员）
   const memberLoads = useMemo(() => {
@@ -68,7 +34,7 @@ export const MobileStatisticsScreen: React.FC<MobileStatisticsScreenProps> = ({
       counts[m.id] = { member: m, count: 0, completed: 0 };
     });
 
-    tasks.forEach((t) => {
+    periodTasks.forEach((t) => {
       const assignees = t.assignees || (t.assignee ? [t.assignee] : []);
       assignees.forEach((a) => {
         if (!counts[a.id]) {
@@ -82,7 +48,7 @@ export const MobileStatisticsScreen: React.FC<MobileStatisticsScreenProps> = ({
     });
 
     return Object.values(counts).sort((a, b) => b.count - a.count);
-  }, [tasks, members]);
+  }, [periodTasks, members]);
 
   const maxTrendValue = useMemo(() => {
     return Math.max(1, ...trend.map((t) => Math.max(t.created, t.completed)));
@@ -129,16 +95,18 @@ export const MobileStatisticsScreen: React.FC<MobileStatisticsScreenProps> = ({
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {error ? <div role="alert" className="p-4 text-sm text-red-600">统计加载失败，请重试。<button type="button" onClick={() => setAttempt(n => n+1)} className="min-h-[44px] px-3 underline">重试</button></div> : loading ? (
+        {error ? <div role="alert" className="p-4 text-sm text-red-600">统计加载失败，请重试。<button type="button" onClick={retry} className="min-h-[44px] px-3 underline">重试</button></div> : loading ? (
           <MobileLoadingState message="计算统计指标中…" />
         ) : (
           <>
+            <p className="text-xs text-on-surface-variant">按本周期新建事项统计。每个事项在总数中计一次，在每位执行人的负载中各计一次。</p>
+            {notes && <p className="text-xs text-on-surface-variant">{notes}</p>}
             {/* 核心指标统计卡片 */}
             <div className="grid grid-cols-2 gap-3">
               <div className="p-3.5 bg-surface-container-lowest rounded-2xl border border-outline-variant shadow-xs">
                 <span className="text-xs text-on-surface-variant">事项总数</span>
                 <div className="text-2xl font-bold text-on-surface mt-1">
-                  {stats?.total ?? tasks.length}
+                  {stats?.total ?? '—'}
                 </div>
                 <div className="text-[11px] text-on-surface-variant mt-0.5">当前范围统计</div>
               </div>
@@ -233,7 +201,7 @@ export const MobileStatisticsScreen: React.FC<MobileStatisticsScreenProps> = ({
             {/* 纵向排列 2：任务动态趋势柱状图 */}
             <div className="p-4 bg-surface-container-lowest rounded-2xl border border-outline-variant shadow-xs space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold">新增与完成趋势 (Trend)</h3>
+                <h3 className="text-sm font-semibold">新增与完成趋势</h3>
                 <div className="flex items-center gap-3 text-[11px]">
                   <div className="flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-on-surface-variant" />

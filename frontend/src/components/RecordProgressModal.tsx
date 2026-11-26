@@ -11,10 +11,20 @@ export const RecordProgressModal: React.FC<RecordProgressModalProps> = ({
   onClose,
   ...props
 }) => {
+  const guard = React.useRef<() => boolean>(() => true);
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); if (guard.current()) onClose(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
   if (!isOpen) return null;
 
   return (
     <div
+      onClick={event => { if (event.target === event.currentTarget && guard.current()) onClose(); }}
       role="dialog"
       aria-modal="true"
       aria-label="记录进展"
@@ -24,6 +34,7 @@ export const RecordProgressModal: React.FC<RecordProgressModalProps> = ({
         <RecordProgressScreen
           {...props}
           isModal={true}
+          onCloseGuard={value => { guard.current = value; }}
           onBack={onClose}
           onSaved={(target) => {
             props.onSaved?.(target);

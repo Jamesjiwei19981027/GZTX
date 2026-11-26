@@ -87,6 +87,11 @@ export interface Task {
   categoryId?: number;
   tagIds?: number[];
   attachments?: File[];
+  savedAttachments?: import('./api/backend').BackendAttachment[];
+  reminders?: import('./api/backend').TaskReminder[];
+  readonlyProjection?: boolean;
+  tagNames?: string[];
+  createdAt?: string;
   sourceChannel?: string;
   sourceTitle?: string;
   sourceUrl?: string;
@@ -175,6 +180,7 @@ export interface AxisWorkItem {
   assigneeUserIds?: number[];
   linkedTaskId?: string;
   evidences: AxisEvidence[];
+  evidenceLoadError?: string;
   aiAnalysis?: string;
 }
 

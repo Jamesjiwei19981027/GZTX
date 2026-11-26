@@ -38,7 +38,7 @@ export function computeEditableNodeIds(
 ): Set<string> {
   const set = new Set<string>()
   if (!isBackendProject) return set
-  const ownedFromServer = serverPerms ? new Set(serverPerms.owned_node_ids.map(String)) : null
+  const ownedFromServer = serverPerms ? new Set((serverPerms.owned_node_ids ?? []).map(String)) : null
   if (!ownedFromServer && userId == null) return set
   const childrenMap = new Map<string, string[]>()
   nodes.forEach(n => {

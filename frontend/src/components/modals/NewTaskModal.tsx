@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Task, Priority, Status, Category, Project, Language, TeamMember } from '../../types';
+import { fromApiDueDate } from '../../utils/datetime';
+import { formatDateLocal } from '../views/calendarUtils';
+import { buildTaskReminders, reminderChoices } from '../../utils/taskReminders';
+import { useTaskMembers } from '../../utils/useTaskMembers';
 import { getT } from '../../i18n';
 import { extractTaskFromChat } from '../../api/backend';
 import type { BackendCategory, BackendTag } from '../../api/backend';
@@ -7,7 +11,8 @@ import type { BackendCategory, BackendTag } from '../../api/backend';
 interface NewTaskModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreateTask: (taskData: Omit<Task, 'id'>) => void;
+  onCreateTask: (taskData: Omit<Task, 'id'>) => Promise<boolean>;
+  projects?: Project[];
   currentProject: Project;
   defaultStatus?: Status;
   defaultDate?: string;
@@ -39,19 +44,25 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   categories = [],
   tags = [],
   companyId,
-  members = [],
+  members: currentMembers = [],
+  projects = [],
   currentUserId,
   lang,
 }) => {
   const t = getT(lang);
 
+  const [projectId, setProjectId] = useState(currentProject.id);
+  const [reminder, setReminder] = useState('none');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const {items: members, error: memberError} = useTaskMembers(projectId, currentProject.id, currentMembers, isOpen);
   const [title, setTitle] = useState(defaultTitle);
   const [description, setDescription] = useState(defaultDescription);
   const [priority, setPriority] = useState<Priority>(defaultPriority);
   const [status, setStatus] = useState<Status>(defaultStatus);
   const [category, setCategory] = useState<Category>(defaultCategory);
   const [categoryId, setCategoryId] = useState<number | undefined>();
-  const [dueDate, setDueDate] = useState(defaultDate || new Date().toISOString().split('T')[0]);
+  const [dueDate, setDueDate] = useState(defaultDate || formatDateLocal(new Date()));
   const [dueTime, setDueTime] = useState('17:00');
   const [tag, setTag] = useState('');
   const [attachments, setAttachments] = useState<File[]>([]);
@@ -69,6 +80,9 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   // （竞态修复：旧实现依赖 categories，分类加载完成会把打开状态下的表单整体重置）
   useEffect(() => {
     if (!isOpen) return;
+    setProjectId(currentProject.id);
+    setReminder('none');
+    setError('');
     setTitle(defaultTitle || '');
     setDescription(defaultDescription || '');
     setStatus(defaultStatus);
@@ -79,7 +93,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     );
     setTag('');
     setAttachments([]);
-    setDueDate(defaultDate || new Date().toISOString().split('T')[0]);
+    setDueDate(defaultDate || formatDateLocal(new Date()));
     setDueTime('17:00');
     setSourceChannel(defaultSource?.channel || 'wechat');
     setSourceTitle(defaultSource?.title || '');
@@ -113,28 +127,37 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
         source_url: sourceUrl || undefined,
         source_message_id: sourceMessageId || undefined,
         company_id: companyId,
-        project_id: Number(currentProject.id) > 0 ? Number(currentProject.id) : null,
+        project_id: Number(projectId) > 0 ? Number(projectId) : null,
       });
       const draft = result.draft;
       setTitle(draft.title || title);
       setDescription(draft.description || description);
       setPriority(draft.priority >= 2 ? 'High' : draft.priority <= 0 ? 'Low' : 'Medium');
       setStatus(draft.status === 2 ? 'Done' : draft.status === 1 ? 'In Progress' : 'To Do');
-      if (draft.due_date) setDueDate(draft.due_date.slice(0, 10));
+      if (draft.due_date) {
+        const due = fromApiDueDate(draft.due_date);
+        setDueDate(due.date);
+        setDueTime(due.time || '');
+      }
       if (draft.category) {
         const categoryItem = categories.find((item) => item.name === draft.category);
         if (categoryItem) { setCategoryId(categoryItem.id); setCategory(categoryItem.name as Category); }
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "无法提取任务");
     } finally {
       setExtracting(false);
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
-
-    onCreateTask({
+    if (!title.trim() || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const saved = await onCreateTask({
+      reminders: buildTaskReminders(reminder, dueDate, dueTime),
       title: title.trim(),
       description: description.trim(),
       priority,
@@ -151,17 +174,20 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
       sourceUrl: sourceUrl.trim() || undefined,
       sourceMessageId: sourceMessageId.trim() || undefined,
       sourceMeta: chatText.trim() ? { extracted: true, chat_excerpt: chatText.trim().slice(0, 1000) } : undefined,
-      projectId: currentProject.id,
+      projectId,
       assigneeUserIds,
       progress: status === 'In Progress' ? 30 : status === 'Done' ? 100 : 0,
       isRecurring: recurrence !== '',
       recurrenceRule: recurrence || undefined,
     });
 
-    // Reset and close
-    setTitle('');
-    setDescription('');
-    onClose();
+      if (saved) onClose();
+      else setError('任务未保存，请检查输入后重试');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '任务保存失败');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -178,7 +204,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
             </h2>
           </div>
           <button
-            onClick={onClose}
+            onClick={onClose} disabled={saving}
             className="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant"
           >
             <span className="material-symbols-outlined">close</span>
@@ -186,6 +212,14 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {error && <p role="alert" className="text-sm text-error">{error}</p>}
+          <label className="block text-xs">归属项目
+            <select className="block w-full border border-outline-variant rounded-lg p-2 bg-surface" value={projectId} onChange={e => { setProjectId(e.target.value); setAssigneeUserIds([]); }}>
+              <option value="all">个人待办</option>
+              {projects.filter(p => p.id !== 'all').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          {memberError && <p role="alert" className="text-error">{memberError}</p>}
           {/* Title Input */}
           <div>
             <label className="block text-xs font-medium  text-on-surface-variant mb-2 tabular-nums">
@@ -278,6 +312,12 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
             />
           </div>
 
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <label>截止时刻<input type="time" className="block w-full p-2 border border-outline-variant rounded-lg" value={dueTime} onChange={e => setDueTime(e.target.value)} /></label>
+            <label>提醒时间<select className="block w-full p-2 border border-outline-variant rounded-lg bg-surface" value={reminder} onChange={e => setReminder(e.target.value)}>
+              {reminderChoices.map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+            </select></label>
+          </div>
           {/* Recurrence */}
           <div>
             <label className="block text-xs font-medium  text-on-surface-variant mb-2 tabular-nums">
@@ -399,13 +439,14 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
           <div className="flex justify-end gap-3 pt-4 border-t border-surface-variant">
             <button
               type="button"
-              onClick={onClose}
+              onClick={onClose} disabled={saving}
               className="px-5 py-2 rounded-lg border border-outline-variant font-medium text-xs text-on-surface-variant hover:bg-surface-container transition-ink-colors tabular-nums"
             >
               {t.cancel}
             </button>
             <button
               type="submit"
+              disabled={saving}
               className="px-6 py-2 bg-primary text-on-primary rounded-lg font-medium text-xs shadow-sm dark:shadow-none hover:opacity-90 transition-ink-colors active:scale-95 tabular-nums"
             >
               {t.create}

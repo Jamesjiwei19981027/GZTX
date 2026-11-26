@@ -8,8 +8,8 @@ const inbox = fs.readFileSync(path.join(root, 'src/components/views/InboxView.ts
 
 const assertions: [string, boolean][] = [
   ['call config API exists', shell.includes('getCallConfig') && shell.includes('/calls/config')],
-  ['voice/video panel exposes signaling state', messages.includes('callMode') && messages.includes('STUN')],
-  ['missing ICE config is explained', messages.includes('TURN') && messages.includes('not configured')],
+  ['voice/video panel exposes signaling state', messages.includes('callMode') && messages.includes('通话服务可用')],
+  ['missing ICE config is explained', messages.includes('企业通话服务尚未配置') && messages.includes('联系管理员')],
   ['browser media peer connection is established', messages.includes('RTCPeerConnection') && messages.includes('createOffer') && messages.includes('createAnswer')],
   ['offer answer and ICE are exchanged', messages.includes("type: 'offer'") && messages.includes("type: 'answer'") && messages.includes("type: 'ice'")],
   ['remote media is mounted', messages.includes('ontrack') && messages.includes('remoteMedia')],

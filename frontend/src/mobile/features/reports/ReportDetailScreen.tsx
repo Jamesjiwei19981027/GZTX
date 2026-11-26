@@ -32,7 +32,7 @@ export const ReportDetailScreen: React.FC<ReportDetailScreenProps> = ({
   reportId: propReportId,
   initialMode = 'history',
 }) => {
-  const { goBack, push, activeRoute } = useMobileNavigation();
+  const { goBack, push, replace, activeRoute } = useMobileNavigation();
 
   // 路由参数中可能有 reportId
   const activeReportId = propReportId || activeRoute.params?.reportId;
@@ -62,22 +62,15 @@ export const ReportDetailScreen: React.FC<ReportDetailScreenProps> = ({
     setLoading(true);
     setError(null);
 
-    Promise.all([
-      listMyReports(numericProjectId).catch(() => ({ items: [] as AgentReport[] })),
-      activeReportId ? getReportDetail(Number(activeReportId)).catch(() => null) : Promise.resolve(null),
-    ])
-      .then(([myRes, detail]) => {
-        if (cancelled) return;
-        setMyReports(myRes.items || []);
-        if (detail) {
-          setSelectedReport(detail);
-        } else if (activeReportId) {
-          const found = (myRes.items || []).find((r) => String(r.id) === String(activeReportId));
-          if (found) setSelectedReport(found);
-        } else if ((myRes.items || []).length > 0 && mode === 'detail') {
-          setSelectedReport(myRes.items[0]);
-        }
-      })
+    setSelectedReport(null);
+    setMyReports([]);
+    const request = activeReportId
+      ? getReportDetail(Number(activeReportId)).then(detail => {
+          if (detail.project_id && detail.project_id !== numericProjectId) throw new Error('该汇报属于其他项目。');
+          if (!cancelled) setSelectedReport(detail);
+        })
+      : listMyReports(numericProjectId).then(result => { if (!cancelled) setMyReports(result.items || []); });
+    request
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : '加载汇报详情失败');
       })
@@ -88,7 +81,7 @@ export const ReportDetailScreen: React.FC<ReportDetailScreenProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [numericProjectId, activeReportId, mode]);
+  }, [numericProjectId, activeReportId]);
 
   // 过滤后的报告历史
   const filteredReports = myReports.filter((r) => {
@@ -97,7 +90,7 @@ export const ReportDetailScreen: React.FC<ReportDetailScreenProps> = ({
     return true;
   });
 
-  const displayReport = selectedReport || (myReports.length > 0 ? myReports[0] : null);
+  const displayReport = selectedReport;
   const supervisor = resolveDirectSupervisor(
     projectMembers,
     user.id,
@@ -108,13 +101,18 @@ export const ReportDetailScreen: React.FC<ReportDetailScreenProps> = ({
   // -------------------------------------------------------------
   // 模式 1：汇报提交与送达状态 (Design ID 38)
   // -------------------------------------------------------------
+  if (activeReportId && (loading || error || !displayReport)) return <div>
+    <MobileTopBar title="汇报详情" showBack onBack={goBack} />
+    {error ? <MobileErrorState message={error} /> : <MobileLoadingState message="正在读取汇报…" />}
+  </div>;
+
   if (mode === 'submitted') {
     return (
       <div className="flex flex-col h-full bg-surface dark:bg-surface-container-lowest select-none">
         <MobileTopBar
           title="汇报提交与送达"
           showBack
-          onBack={() => push({ screen: 'ai-root', title: '汇报' })}
+          onBack={() => replace({ screen: 'ai-root', title: '汇报' })}
           backLabel="汇报"
         />
 
@@ -252,11 +250,11 @@ export const ReportDetailScreen: React.FC<ReportDetailScreenProps> = ({
         title={mode === 'detail' ? '汇报详情与版本' : '汇报历史与版本'}
         showBack
         onBack={() => {
-          if (mode === 'detail' && activeRoute.params.fromManager === '1') goBack();
+          if (mode === 'detail' && activeReportId) goBack();
           else if (mode === 'detail') setMode('history');
           else goBack();
         }}
-        backLabel={mode === 'detail' && activeRoute.params.fromManager !== '1' ? '列表' : '返回'}
+        backLabel={mode === 'detail' && !activeReportId ? '列表' : '返回'}
       />
 
       {loading && <MobileLoadingState message="加载汇报历史…" />}
@@ -362,7 +360,7 @@ export const ReportDetailScreen: React.FC<ReportDetailScreenProps> = ({
                         : 'bg-surface-container text-[#a86412] border border-outline-variant'
                     }`}
                   >
-                    {displayReport.status === 'aggregated' ? '已聚合到项目汇报' : displayReport.status === 'submitted' ? '已正式提交' : '草稿'}
+                    {displayReport.status === 'aggregated' ? '已聚合到项目汇报' : displayReport.status === 'submitted' ? '已正式提交' : displayReport.status === 'revision_required' ? '已退回 · 待修订' : '草稿'}
                   </span>
                   <span className="text-xs text-outline">
                     提交时间：{displayReport.submitted_at ? parseApiDateTime(displayReport.submitted_at).toLocaleString('zh-CN') : '未提交'}
@@ -372,7 +370,7 @@ export const ReportDetailScreen: React.FC<ReportDetailScreenProps> = ({
                 <div className="pt-2 border-t border-outline-variant dark:border-outline-variant text-xs text-on-surface-variant space-y-1">
                   <p>项目归属：<strong className="font-medium">{currentProject.name}</strong></p>
                   <p>直属接收：<strong className="font-medium">{supervisor.name}</strong>（{deliveryStatus.leaderDelivery.status}）</p>
-                  <p>不可变版本：报告 ID #{displayReport.id}（系统严格归档）</p>
+                  <p>汇报编号 #{displayReport.id}</p>
                 </div>
               </div>
 
@@ -387,6 +385,7 @@ export const ReportDetailScreen: React.FC<ReportDetailScreenProps> = ({
               </section>
 
               {/* 来源依据明细 */}
+              {displayReport.status === 'revision_required' && String(displayReport.author_user_id) === String(user.id) && <button className="px-4 py-2 bg-primary text-on-primary rounded-lg" onClick={() => push({ screen: 'ai-report-create', title: '修订汇报', params: { reportId: String(displayReport.id) } })}>修改原件并重新提交</button>}
               <ReportReviewPanel key={displayReport.id} report={displayReport} onSaved={setSelectedReport} />
               <section className="space-y-2">
                 <h3 className="text-xs font-medium text-on-surface-variant   px-1 tabular-nums">

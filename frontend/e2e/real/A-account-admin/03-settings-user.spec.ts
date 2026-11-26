@@ -221,7 +221,7 @@ test('“通知渠道”页(个人级 SMTP / LLM)：保存写个人级、不影�
   const compBefore = (await api(request, admin.token, 'get', '/companies/1/smtp')).data;
   await seedSession(page, sess);
   await page.goto('/?view=notifications');
-  await expect(page.getByRole('heading', { name: '通知中心' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: '个人通知偏好' })).toBeVisible({ timeout: 30_000 });
   const personalFrom = `a-personal-${Date.now().toString(36)}@audit.test`;
   const inputs = page.locator('section').filter({ hasText: /^SMTP/ }).locator('input');
   await inputs.nth(0).fill('mailpit');

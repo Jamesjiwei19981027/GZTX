@@ -18,12 +18,40 @@ const test = base.extend<{ browserErrors: string[] }>({
 });
 
 const enterprisePages = [
-  ['通知渠道', '通知渠道配置'],
+  ['企业通知渠道', '企业通知渠道'],
   ['AI 服务配置', 'AI 服务配置'],
   ['组织与登录', '组织架构与单点登录'],
   ['第三方服务绑定', '第三方服务绑定'],
   ['通知发送记录', '通知发送记录'],
 ] as const;
+
+test('保存并测试企业邮件时先提交当前表单，空密码保持未配置', async ({ page }) => {
+  await mockWorkspaceApi(page, { superAdmin: true });
+  const calls: string[] = [];
+  let host = 'before.example.test';
+  await page.route('**/api/v1/companies/*/smtp', async route => {
+    if (route.request().method() === 'PUT') {
+      const payload = route.request().postDataJSON();
+      host = payload.smtp_host;
+      expect(payload).not.toHaveProperty('smtp_password');
+      calls.push('save:' + host);
+    }
+    await route.fulfill({ json: { code: 200, data: { smtp_host: host, smtp_port: 465, has_password: false } } });
+  });
+  await page.route('**/api/v1/companies/*/smtp/test', async route => {
+    calls.push('test:' + host);
+    await route.fulfill({ json: { code: 200, data: { ok: true } } });
+  });
+  await useWorkspaceSession(page);
+  await openDesktopSettings(page);
+  const main = page.locator('main');
+  await main.getByRole('button', { name: /企业通知渠道/ }).click();
+  await main.getByPlaceholder('smtp.example.com').fill('edited.example.test');
+  await main.getByRole('button', { name: '保存并测试当前邮件配置' }).click();
+  await expect(main.getByText('已保存当前配置并发送测试邮件，请检查收件箱')).toBeVisible();
+  await expect(main.getByText('密码未配置', { exact: true })).toBeVisible();
+  expect(calls).toEqual(['save:edited.example.test', 'test:edited.example.test']);
+});
 
 test('公司超级管理员可从电脑端设置打开企业管理的五个子页', async ({ page }) => {
   await mockWorkspaceApi(page, { superAdmin: true });
@@ -35,7 +63,7 @@ test('公司超级管理员可从电脑端设置打开企业管理的五个子�
     await main.getByRole('button', { name: new RegExp(entry) }).click();
     await expect(main.getByRole('heading', { name: heading, exact: true })).toBeVisible();
     // 等待异步内容落地，避免只断言静态标题而漏掉加载时异常。
-    if (entry === '通知渠道') await expect(main.getByRole('button', { name: '保存 SMTP 配置', exact: true })).toBeVisible();
+    if (entry === '企业通知渠道') await expect(main.getByRole('button', { name: '保存 SMTP 配置', exact: true })).toBeVisible();
     if (entry === 'AI 服务配置') await expect(main.getByLabel('API Key 授权密钥', { exact: true })).toBeVisible();
     if (entry === '组织与登录') {
       await expect(main.getByLabel('钉钉应用密钥', { exact: true })).toBeVisible();
@@ -74,7 +102,7 @@ test('AI 模型配置和快捷密钥保存后均只显示已配置，不回显�
   await expect(key).toHaveAttribute('placeholder', '未配置 (请输入 API Key)');
   await key.fill(secret);
   await main.getByRole('button', { name: '保存模型配置', exact: true }).click();
-  await expect(main.getByText('AI 大模型接入参数已成功保存', { exact: true })).toBeVisible();
+  await expect(main.getByText('模型配置已保存', { exact: true })).toBeVisible();
   expect(writes).toEqual([expect.objectContaining({ provider: 'openai', api_key: secret })]);
   await expect(key).toHaveValue('');
   await expect(key).toHaveAttribute('placeholder', '已配置 (留空保留原密钥)');

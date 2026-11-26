@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Language, Task } from '../../types'
 import { getT } from '../../i18n'
 import { downloadTasksIcs, getCalendarFeedUrl, resetCalendarFeedUrl } from '../../api/backend'
@@ -20,7 +20,7 @@ interface CalendarViewProps {
   lang: Language
 }
 
-const today = new Date()
+
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
   tasks,
@@ -29,6 +29,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onMoveTask,
   lang,
 }) => {
+  const [today,setToday] = useState(() => new Date())
+  const [expanded, setExpanded] = useState<string | null>(null)
+  useEffect(() => {
+    const next = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+    const timer = window.setTimeout(() => setToday(new Date()), Math.max(0, next.getTime() - Date.now()) + 10)
+    const resume = () => setToday(new Date())
+    window.addEventListener('focus', resume)
+    return () => {window.clearTimeout(timer); window.removeEventListener('focus', resume)}
+  }, [today])
   const t = getT(lang)
   const toast = useToast()
   const [viewType, setViewType] = useState<'month' | 'week' | 'day'>('month')
@@ -53,7 +62,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const renderTask = (task: Task, compact = false) => (
     <button
       key={task.id}
-      draggable
+      draggable={!task.readonlyProjection}
       onDragStart={(event) => event.dataTransfer.setData('text/plain', task.id)}
       onClick={(event) => {
         event.stopPropagation()
@@ -82,7 +91,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         onDrop={(event) => {
           event.preventDefault()
           const task = tasks.find((item) => item.id === event.dataTransfer.getData('text/plain'))
-          if (task && task.dueDate !== dateStr) void onMoveTask(task, dateStr)
+          if (task && !task.readonlyProjection && task.dueDate !== dateStr) void onMoveTask(task, dateStr)
         }}
         className={className}
       >
@@ -247,7 +256,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             {visibleDays.map((date) => {
               if (viewType === 'day' && !isSameDay(date, cursor)) return null
               if (viewType === 'month' && !isSameMonth(date, cursor)) {
-                return renderDropTarget(date, null, 'h-24 md:h-28 rounded-xl bg-surface-container-lowest/30 border border-transparent opacity-40')
+                return <div key={formatDateLocal(date)} aria-hidden="true" className="h-24 md:h-28 rounded-xl bg-surface-container-lowest/30 opacity-40" />
               }
               const dayTasks = grouped.get(formatDateLocal(date)) || []
               const dateStr = formatDateLocal(date)
@@ -269,8 +278,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     {dayTasks.length > 0 && <span className="text-xs bg-secondary-container text-on-secondary-container font-medium px-2 py-1 rounded-md tabular-nums">{dayTasks.length}</span>}
                   </div>
                   <div className="space-y-1 mt-1 overflow-hidden">
-                    {dayTasks.slice(0, viewType === 'day' ? 20 : 3).map((task) => renderTask(task, viewType !== 'day'))}
-                    {dayTasks.length > 3 && viewType !== 'day' && <div className="text-[9px] text-center font-medium text-on-surface-variant tabular-nums">+{dayTasks.length - 3} {lang === 'zh' ? '更多' : 'more'}</div>}
+                    {dayTasks.slice(0, viewType === 'day' || expanded === dateStr ? undefined : 3).map((task) => renderTask(task, viewType !== 'day'))}
+                    {dayTasks.length > 3 && viewType !== 'day' && <button type="button" className="px-2 py-1 text-xs text-primary" aria-expanded={expanded === dateStr} onClick={e => {e.stopPropagation(); setExpanded(expanded === dateStr ? null : dateStr)}}>{expanded === dateStr ? '收起' : `+${dayTasks.length - 3} 更多`}</button>}
                   </div>
                   {/* Quick Add icon on hover */}
                   <button

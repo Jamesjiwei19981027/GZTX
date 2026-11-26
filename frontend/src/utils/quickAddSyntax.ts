@@ -21,7 +21,7 @@ const PRIORITY_PATTERN = /(^|\s)(p[012])(?=\s|$)/giu
 export type QuickAddSyntax = {
   /** 剔除记号后的标题 */
   title: string
-  /** 第一个 `#标签`（后端当前一条任务只挂一个标签） */
+  /** 第一个 `#标签`，用于单标签摘要 */
   tag?: string
   /** 命中的全部标签，按出现顺序去重 */
   tags: string[]

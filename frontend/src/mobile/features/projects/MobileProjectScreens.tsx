@@ -1,3 +1,5 @@
+import { ProjectOnboarding } from '../../../components/ProjectOnboarding';
+import { ProjectCreationAccess, useProjectCreationAccess } from '../../../components/ProjectCreationAccess';
 import { AuditPermissions } from '../../../features/audits/AuditPermissions';
 import React, { useEffect, useState } from 'react';
 import {
@@ -22,7 +24,7 @@ import {
 import { ApiError } from '../../../api/client';
 import { canManageProject, canInviteToProject } from './projectPermissions';
 import { mapTask } from '../../../api/mappers';
-import { parseInviteInput } from '../../../utils/invite';
+import { clearInviteToken, parseInviteInput, rememberInviteToken } from '../../../utils/invite';
 import { Project, Language, Task } from '../../../types';
 import { AppIcon } from '../../ui/AppIcon';
 import { MobileField, MobileInput } from '../../ui/MobileField';
@@ -142,12 +144,12 @@ export const MobileProjectSwitchScreen: React.FC<{
 
         {/* 具体项目列表 */}
         <MobileListGroup title="具体协同项目">
-          {projects.length === 0 ? (
+          {projects.every(project => project.id === 'all') ? (
             <div className="p-4 text-center text-xs text-outline">
               当前工作区暂无项目
             </div>
           ) : (
-            projects.map((proj) => {
+            projects.filter(project => project.id !== 'all').map((proj) => {
               const isSelected = String(proj.id) === String(currentProject.id);
               return (
                 <MobileListItem
@@ -218,10 +220,12 @@ export const MobileWorkspaceCreateScreen: React.FC<{
 }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const guard = useProjectCreationAccess(companyId);
   const [projectName, setProjectName] = useState('');
 
   const handleCreateProjectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!guard.access?.ready || busy) return;
     if (!projectName.trim()) {
       setError('请输入项目名称');
       return;
@@ -271,6 +275,8 @@ export const MobileWorkspaceCreateScreen: React.FC<{
         )}
 
         <form onSubmit={handleCreateProjectSubmit} className="space-y-4">
+          {companyId && <ProjectCreationAccess companyId={companyId} {...guard} />}
+          {!companyId && <p role="alert">请先创建或加入企业后再建项目。</p>}
           <MobileField label="项目名称" required helperText="清晰易识别的项目名称，如「智能客服 2.0」">
             <MobileInput
               type="text"
@@ -284,7 +290,7 @@ export const MobileWorkspaceCreateScreen: React.FC<{
 
           <button
             type="submit"
-            disabled={busy || !projectName.trim()}
+            disabled={busy || !projectName.trim() || !guard.access?.ready}
             className="min-h-[48px] w-full rounded-lg bg-primary text-on-primary font-medium text-base shadow-sm dark:shadow-none active:opacity-90 disabled:opacity-40 transition-opacity flex items-center justify-center gap-2 mt-6 tabular-nums"
           >
             {busy ? '正在创建…' : '立即创建项目'}
@@ -299,6 +305,7 @@ export const MobileWorkspaceCreateScreen: React.FC<{
 // 09 项目概览
 // -------------------------------------------------------------
 export const MobileProjectOverviewScreen: React.FC<{
+  userId?: string; revision?: Task[]; onCreateTask?: () => void; onNavigateToReports?: () => void;
   projectId: number;
   onNavigateToTasks?: () => void;
   onSelectTask?: (task: Task) => void;
@@ -310,7 +317,7 @@ export const MobileProjectOverviewScreen: React.FC<{
   onBack?: () => void;
   lang?: Language;
 }> = ({
-  projectId,
+  projectId, userId, revision, onCreateTask, onNavigateToReports,
   onNavigateToTasks,
   onSelectTask,
   onNavigateToKanban,
@@ -384,7 +391,7 @@ export const MobileProjectOverviewScreen: React.FC<{
     loadTasks().catch(err=>{if(active)setTasksError(err instanceof ApiError ? err.message : '项目任务加载失败');})
       .finally(()=>{if(active)setTasksLoading(false);});
     return () => { active=false; };
-  },[projectId,taskAttempt]);
+  },[projectId,taskAttempt,revision]);
 
   if (loading) return <MobileLoadingState message="正在载入项目详情…" />;
   if (error || !project) {
@@ -414,23 +421,18 @@ export const MobileProjectOverviewScreen: React.FC<{
         <h1 className="text-base font-medium truncate flex-1 text-center tabular-nums">
           {project.name}
         </h1>
-        {canManage && onNavigateToSettings && (
-          <button
-            type="button"
-            onClick={onNavigateToSettings}
-            className="min-h-[48px] min-w-[48px] flex items-center justify-center -mr-2 text-on-surface-variant dark:text-outline"
-            aria-label="项目设置"
-          >
-            <AppIcon name="settings" size={18} />
-          </button>
-        )}
+
       </header>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {canInvite && onNavigateToInvite && <button type="button" onClick={onNavigateToInvite}
-          className="w-full min-h-[56px] px-4 rounded-lg bg-primary text-on-primary shadow-sm dark:shadow-none flex items-center gap-3 text-left">
-          <AppIcon name="team" size={18} /><span className="flex-1"><span className="block text-sm font-medium tabular-nums">邀请新成员加入</span><span className="block text-xs text-primary mt-1">添加项目成员，共同推进任务</span></span><AppIcon name="chevron-right" size={18} />
-        </button>}
+        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 bg-surface py-2">
+          {onCreateTask && <button type="button" onClick={onCreateTask} disabled={project.status === 'archived'} className="min-h-[44px] px-4 rounded-lg bg-primary text-on-primary disabled:opacity-50">+ 新建待办</button>}
+          {canInvite && onNavigateToInvite && <button type="button" onClick={onNavigateToInvite} className="min-h-[44px] px-3 rounded-lg border border-outline-variant">邀请成员</button>}
+          {onNavigateToAxis && <button type="button" onClick={onNavigateToAxis} className="min-h-[44px] px-3 rounded-lg border border-outline-variant">去搭人轴</button>}
+          {canManage && onNavigateToSettings && <button type="button" onClick={onNavigateToSettings} className="min-h-[44px] px-3 rounded-lg border border-outline-variant">项目设置</button>}
+        </div>
+        {userId && React.createElement(ProjectOnboarding, { key: projectId, projectId, userId, revision: tasks.length + members.length,
+          actions: [project.status === 'archived' ? undefined : onCreateTask, canInvite && project.status !== 'archived' ? onNavigateToInvite : undefined, onNavigateToAxis, onNavigateToAxis, onNavigateToAxis, onNavigateToReports] })}
         {/* 项目基本卡片 */}
         <div className="p-4 bg-surface-container-lowest dark:bg-surface-container rounded-xl border border-outline-variant dark:border-outline-variant shadow-sm dark:shadow-none">
           <div className="flex items-center gap-3">
@@ -444,7 +446,7 @@ export const MobileProjectOverviewScreen: React.FC<{
                   {project.status === 'archived' ? '已归档' : '进行中'}
                 </span>
                 <span className="text-xs text-outline">
-                  成员 {members.length} 人
+                  {String(project.pm_user_id) === userId && "我是项目负责人 · "}成员 {members.length} 人
                 </span>
               </div>
             </div>
@@ -698,7 +700,7 @@ export const MobileProjectSettingsScreen: React.FC<{
         isOpen={confirmArchiveOpen}
         title="确认归档项目？"
         message="归档后项目所有任务、人轴与资料将转为只读历史存档，普通成员不可再提交新汇报。"
-        confirmText="确认归档"
+        confirmLabel="确认归档"
         destructive
         onConfirm={handleArchive}
         onCancel={() => setConfirmArchiveOpen(false)}
@@ -867,6 +869,7 @@ export const MobileInviteAcceptScreen: React.FC<{
   const [token, setToken] = useState(initialToken);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [acceptedInvite, setAcceptedInvite] = useState<{project_id: number; role: string} | null>(null);
   const [needPhone, setNeedPhone] = useState(false);
 
   const handleAccept = async (e?: React.FormEvent) => {
@@ -882,14 +885,20 @@ export const MobileInviteAcceptScreen: React.FC<{
     setError(null);
     setNeedPhone(false);
     try {
+      if (acceptedInvite) { await onAccepted(acceptedInvite); return; }
+      rememberInviteToken(cleanToken);
       const res = await acceptProjectInvitation(cleanToken);
-      await onAccepted(res);
+      setAcceptedInvite(res);
+      clearInviteToken();
+      try { await onAccepted(res); }
+      catch { setError('已加入项目，工作区暂未同步。可以重新进入项目。'); }
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.code === 403 && err.message.includes('phone')) {
+        if (err.code === 40320 || (err.status === 403 && /手机|phone/i.test(err.message))) {
           setNeedPhone(true);
           setError('当前项目要求完成手机号实名验证后方可加入');
-        } else if (err.code === 404 || err.code === 410) {
+        } else if ([404, 410].includes(err.status)) {
+          clearInviteToken();
           setError('该邀请链接已失效或已被使用');
         } else {
           setError(err.message || '接受邀请失败');
@@ -953,7 +962,7 @@ export const MobileInviteAcceptScreen: React.FC<{
             <MobileInput
               type="text"
               placeholder="粘贴邀请码或完整邀请链接"
-              value={token}
+              value={token} disabled={!!acceptedInvite}
               onChange={(e) => setToken(e.target.value)}
               className="font-mono text-xs"
               leading={<AppIcon name="lock" size={18} />}
@@ -965,7 +974,7 @@ export const MobileInviteAcceptScreen: React.FC<{
             disabled={busy || !token.trim()}
             className="min-h-[48px] w-full rounded-lg bg-primary text-on-primary font-medium text-base shadow-sm dark:shadow-none active:opacity-90 disabled:opacity-40 transition-opacity flex items-center justify-center gap-2 tabular-nums"
           >
-            {busy ? '正在加入…' : '接受并进入项目'}
+            {busy ? '正在处理…' : acceptedInvite ? '重新进入项目' : '接受并进入项目'}
           </button>
         </form>
       </div>

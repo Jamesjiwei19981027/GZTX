@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, FileText, GitBranch, LocateFixed, MoreHorizontal, Pencil, Plus, RefreshCw, Settings, ShieldCheck, Users, X } from 'lucide-react'
 import type { AxisEvidence, Language, PeopleAxisNode, Project } from '../../types'
 import { EVIDENCE_STATUS_LABEL, mapEvidenceStatus } from '../../api/mappers'
+import { PackageOriginals, reviewConflict, loadReviewConflict, EvidenceConflictDialog } from '../EvidenceOriginals'
 import { reviewEvidencePackage } from '../../api/backend'
 import { PeopleAxisFlowCanvas, responsibilityLevelLabel, type PeopleAxisFlowCanvasProps, type PersonNodeData } from './PeopleAxisFlowCanvas'
 import { averagePeopleAxisProgress, type AxisOrderMode } from './peopleAxisUtils'
@@ -110,28 +111,33 @@ const EvidenceRow: React.FC<{ ev: AxisEvidence & { item: string }; onReloaded: (
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [conflict, setConflict] = useState<ReturnType<typeof reviewConflict>>(null)
   const [reviewed, setReviewed] = useState<{ source: typeof source; value: typeof source } | null>(null)
   const ev = reviewed?.source.id === source.id && reviewed.source.status === source.status ? reviewed.value : source
   let href: string | undefined
   try { const url = new URL(ev.url); if (['https:', 'http:'].includes(url.protocol)) href = url.href } catch { /* no external link */ }
-  const review = async (decision: 'adopted' | 'rejected') => {
+  const review = async (decision: 'adopted' | 'rejected', force = false) => {
     const id = Number(ev.id)
     if (!Number.isFinite(id)) return
     setBusy(true); setError('')
     try {
-      const result = await reviewEvidencePackage(id, { decision, reason: decision === 'rejected' ? reason.trim() || undefined : undefined })
+      const result = await reviewEvidencePackage(id, { decision, ...(force && { force_overwrite: true }), reason: decision === 'rejected' ? reason.trim() || undefined : undefined })
       setReviewed({ source, value: { ...source, status: mapEvidenceStatus(result.status), canReview: result.can_review,
         rejectReason: result.reject_reason || undefined } })
-      setRejecting(false); setReason('')
+      setConflict(null); setRejecting(false); setReason('')
       onReloaded()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '操作失败，请重试')
+      const diff = decision === 'adopted' ? await loadReviewConflict(e, id) : null
+      if (diff) setConflict(diff)
+      else { setConflict(null); setError(e instanceof Error ? e.message : '操作失败，请重试') }
     } finally { setBusy(false) }
   }
   const canReview = ev.canReview === true && ev.status === 'awaiting_review'
   return <div className="axis-evidence-row" data-testid={`axis-evidence-${ev.id}`}><FileText size={18} />
     <div>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{ev.title}</a> : <strong>{ev.title}</strong>}
       <small>{ev.item} · {ev.timestamp}</small>
+      <PackageOriginals packageId={Number(ev.id)} />
+      {conflict && <EvidenceConflictDialog conflict={conflict} busy={busy} onCancel={() => setConflict(null)} onForce={() => void review('adopted', true)} />}
       {ev.status === 'rejected' && ev.rejectReason && <small className="axis-reject-reason" data-testid="axis-reject-reason">驳回原因：{ev.rejectReason}</small>}
       {canReview && !rejecting && <span className="axis-evidence-actions">
         <button type="button" data-testid={`axis-evidence-adopt-${ev.id}`} className="axis-secondary-button" disabled={busy} onClick={() => void review('adopted')}>采纳</button>
@@ -154,7 +160,8 @@ function NodeDetails({ node, data, nodes, lang, onSelect, onAddEvidence, onActio
   onEditMatter?: (nodeId: string, itemId: string) => void; onDeleteMatter?: (nodeId: string, itemId: string) => void
 }) {
   const [tab, setTab] = useState<'items' | 'evidence' | 'people'>('items')
-  useEffect(() => setTab('items'), [node.id])
+  const [pendingOnly, setPendingOnly] = useState(false)
+  useEffect(() => { setTab('items'); setPendingOnly(false) }, [node.id])
   const zh = lang === 'zh'
   const children = nodes.filter(n => n.parentId === node.id)
   const parent = nodes.find(n => n.id === node.parentId)
@@ -186,9 +193,9 @@ function NodeDetails({ node, data, nodes, lang, onSelect, onAddEvidence, onActio
     </div>
     <div className="axis-detail-tabpanel" role="tabpanel" aria-label={zh ? tab === 'items' ? '事项' : tab === 'evidence' ? '材料' : '协作' : tab}>
       {tab === 'items' && <div className="axis-detail-items">
-        {node.workItems.map(item => <div className="axis-detail-item" key={item.id}>
+        {node.workItems.map(item => <div className="axis-detail-item" id={'axis-detail-matter-' + item.id} key={item.id}>
           <AxisMatter item={item} lang={lang} />
-          <div className="axis-item-meta"><span>{item.dueDate || (zh ? '未设截止日期' : 'No due date')} · {item.evidences.length} {zh ? '份材料' : 'files'}</span>
+          <div className="axis-item-meta"><span>{item.dueDate || (zh ? '未设截止日期' : 'No due date')} · {item.evidenceLoadError ? '材料读取失败' : `${item.evidences.length} ${zh ? '份材料' : 'files'}`}</span>
             {data?.evidenceItemPermissions[item.id] && <button onClick={() => act(() => onAddEvidence(item.id))}>{zh ? '提交材料' : 'Submit evidence'}</button>}
             {data?.canEdit && onEditMatter && <button data-testid={`axis-matter-edit-${item.id}`} onClick={() => act(() => onEditMatter(node.id, item.id))}>{zh ? '编辑' : 'Edit'}</button>}
             {data?.canEdit && onDeleteMatter && <button data-testid={`axis-matter-delete-${item.id}`} onClick={() => act(() => onDeleteMatter(node.id, item.id))}>{zh ? '删除' : 'Delete'}</button>}
@@ -198,8 +205,11 @@ function NodeDetails({ node, data, nodes, lang, onSelect, onAddEvidence, onActio
       </div>}
       {tab === 'evidence' && <div className="axis-evidence-list">
         {firstSubmissionItem && <button className="axis-primary-button" onClick={() => act(() => onAddEvidence(firstSubmissionItem.id))}><Plus size={18} />{zh ? '提交材料' : 'Submit evidence'}</button>}
-        {evidence.map(ev => <EvidenceRow key={ev.id} ev={ev} onReloaded={onReloadEvidence} />)}
-        {!evidence.length && <p className="axis-empty-text">{zh ? '暂无提交材料。可在事项下提交交付材料。' : 'No evidence submitted yet.'}</p>}
+        <label><input type="checkbox" checked={pendingOnly} onChange={e => setPendingOnly(e.target.checked)} /> 仅看待审核材料</label>
+        {pendingOnly && evidence.length > 0 && !evidence.some(ev => ev.status === 'awaiting_review') && <small>暂无待审核材料</small>}
+        {evidence.filter(ev => !pendingOnly || ev.status === 'awaiting_review').map(ev => <EvidenceRow key={ev.id} ev={ev} onReloaded={onReloadEvidence} />)}
+        {node.workItems.filter(item => item.evidenceLoadError).map(item => <p key={item.id} role="alert">{item.title} · 材料读取失败：{item.evidenceLoadError} <button type="button" onClick={onReloadEvidence}>重试</button></p>)}
+        {!evidence.length && !node.workItems.some(item => item.evidenceLoadError) && <p className="axis-empty-text">{zh ? '暂无提交材料。可在事项下提交交付材料。' : 'No evidence submitted yet.'}</p>}
       </div>}
       {tab === 'people' && <div className="axis-people-list">
         {parent && <><h3>{zh ? '直属上级' : 'Parent owner'}</h3><PersonRow node={parent} onClick={() => onSelect(parent.id)} /></>}
@@ -369,7 +379,7 @@ export function ResponsibilityWorkspace(p: Props) {
             <h2>{p.syncing ? (zh ? '正在加载责任链…' : 'Loading…') : p.error ? (zh ? '暂时无法显示责任链' : 'Unable to load') : p.scope === 'mine' && !p.hasResponsibilities && !p.isProjectPM ? (zh ? '你在此项目尚未分配职责' : 'No assigned responsibilities') : (zh ? '从一位负责人开始' : 'Start with an owner')}</h2>
             <p>{zh ? p.scope === 'mine' && !p.hasResponsibilities && !p.isProjectPM ? '可切换项目全貌查看分工，或联系项目 PM 分配职责。' : '项目终责统筹，负责人逐级分工，事项落实到人。' : 'The project lead oversees a hierarchy of owners and their work.'}</p>
             {p.canAdd && !p.syncing && !(p.scope === 'mine' && !p.hasResponsibilities && !p.isProjectPM) && <><button className="axis-primary-button" onClick={p.onAdd}><Plus size={18} />{zh ? '先添加终责人' : 'Add final owner'}</button>
-              <button className="axis-text-button" disabled={p.seeding} onClick={p.onSeed}>{p.seeding ? (zh ? '生成中…' : 'Creating…') : (zh ? '一键生成示例人轴' : 'Create a sample axis')}</button></>}
+              <button className="axis-text-button" disabled={p.seeding} onClick={p.onSeed}>{p.seeding ? (zh ? '生成中…' : 'Creating…') : (zh ? '预览示例人轴' : 'Create a sample axis')}</button></>}
           </div>}
         </div>
       </div>

@@ -43,12 +43,13 @@ interface PeopleAxisViewProps {
   lang: Language;
   /** 人轴只对具体后端项目开放；不再注入本地演示树。 */
   projectId?: string;
+  initialNodeId?: string;
   /** 可编辑的项目列表；聚合/未选项目时用于页内快速切换（移动端顶栏无项目选择器）。 */
   projects?: Project[];
   onSelectProject?: (project: Project) => void;
 }
 
-export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId, projects, onSelectProject }) => {
+export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId, projects, onSelectProject, initialNodeId }) => {
   const activeProjectRef = useRef(projectId);
   activeProjectRef.current = projectId;
   const matterScope = useMemo(() => ({ projectId }), [projectId]);
@@ -136,7 +137,7 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
   const [evidenceVoiceBusy, setEvidenceVoiceBusy] = useState(false);
   const [wikiProject, setWikiProject] = useState<{ id: number; name: string } | null>(null);
   useEffect(() => { setWikiProject(null); setNewEvDescription(''); setNewEvFiles([]); }, [projectId]);
-  useEffect(() => { setNewEvDescription(''); setNewEvFiles([]); }, [isAddingEvidence]);
+  useEffect(() => { if (!isAddingEvidence) { setNewEvDescription(''); setNewEvFiles([]); } }, [isAddingEvidence]);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -362,6 +363,8 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
     }
   }, [isBackendProject, backendProjectId, showToast, matterScope]);
 
+  const [samplePreview, setSamplePreview] = useState(false);
+  useEffect(() => setSamplePreview(false), [projectId]);
   const [seedingSample, setSeedingSample] = useState(false);
 
   /**
@@ -376,7 +379,6 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
     setSyncStatus('syncing');
     try {
       const zh = lang === 'zh';
-      const primaryMember = memberOptions[0];
       const dueIn = (days: number) =>
         new Date(Date.now() + days * 86400000).toISOString();
 
@@ -432,6 +434,7 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
           : 'Sample axis created: single accountable root with team owners.',
       );
     } catch (e) {
+      await reloadAxisFromBackend();
       showToast(
         e instanceof Error
           ? e.message
@@ -491,10 +494,21 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
     () => makeNodeCapabilityCheckers(serverPerms, canEditAny, editableNodeIds),
     [serverPerms, canEditAny, editableNodeIds],
   );
+  const defaultParent = nodes.find(n => !n.parentId)?.id || '';
+  const openedNode = useRef('');
+  useEffect(() => {
+    if (!initialNodeId) { openedNode.current = ''; return; }
+    const identity = projectId + ':' + initialNodeId;
+    if (openedNode.current === identity) return;
+    const owner = nodes.find(n => n.id === initialNodeId || n.workItems.some(w => w.id === initialNodeId));
+    if (!owner) return;
+    openedNode.current = identity; setScopeChoice('project'); setSelectedNodeId(owner.id);
+    requestAnimationFrame(() => document.getElementById('axis-detail-matter-' + initialNodeId)?.scrollIntoView({ block: 'nearest' }));
+  }, [initialNodeId, projectId, nodes]);
   const canMountSomething = canMoveNodes || nodes.some(node => canAddSubordinate(node.id));
 
   const myScope = useMemo(() => responsibilityScope(nodes,
-    serverPerms ? new Set(serverPerms.owned_node_ids.map(String)) : null, meId), [nodes, serverPerms, meId]);
+    serverPerms ? new Set((serverPerms.owned_node_ids ?? []).map(String)) : null, meId), [nodes, serverPerms, meId]);
   const isProjectPM = serverPerms?.is_pm || meId != null && pmUserId === meId;
   const scope = scopeChoice === 'auto' ? (!canEditAny && myScope.direct.size > 0 ? 'mine' : 'project') : scopeChoice;
   const scopedNodes = useMemo(() => {
@@ -576,7 +590,7 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
       if (e.key === 'Escape' && linkingSourceNodeId) {
         setLinkingSourceNodeId(null);
         setLinkingHoveredTargetId(null);
-        showToast(lang === 'zh' ? '已取消 Draw.io 连线重新挂载操作' : 'Cancelled re-linking');
+        showToast(lang === 'zh' ? '已取消调整上级' : 'Cancelled re-linking');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -892,7 +906,7 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
             setNewPersonId('');
             setNewRoleTitle('');
           }
-          setNewParentId(canMoveNodes ? '' : (nodes.find(n => canAddSubordinate(n.id))?.id || ''));
+          setNewParentId(canMoveNodes ? defaultParent : (nodes.find(n => canAddSubordinate(n.id))?.id || ''));
           setNewNodeOrigin(canMoveNodes ? 'project' : 'subordinate');
           setNewNodePermissions(defaultResponsibilityPermissions);
           setIsAddingNode(true);
@@ -930,8 +944,16 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
           name: projects?.find(project => project.id === String(backendProjectId))?.name || projectName || `${lang === 'zh' ? '项目' : 'Project'} #${backendProjectId}` })}
         onDelegate={isBackendProject && projectCompanyId != null
           ? () => setIsDelegationOpen(true) : undefined}
-        onSeed={() => void seedSampleAxis()} seeding={seedingSample} isProject={isBackendProject}
+        onSeed={() => setSamplePreview(true)} seeding={seedingSample} isProject={isBackendProject}
       />
+      {samplePreview && <AxisDialog title="示例人轴预览" onClose={() => setSamplePreview(false)}>
+        <div className="p-5 space-y-3"><h2>示例人轴预览</h2>
+        <p>项目终责负责「项目总体规划」，截止日期为导入后第 7 天。</p>
+        <p>直属模块负责人负责「完成需求评审」，截止日期为导入后第 14 天。</p>
+        <p>确认后将在当前项目创建这两位负责人和两项工作。</p>
+        <button className="axis-primary-button" type="button" disabled={seedingSample || nodes.length > 0} onClick={() => { setSamplePreview(false); void seedSampleAxis(); }}>确认导入</button>
+        <button className="axis-text-button" type="button" onClick={() => setSamplePreview(false)}>取消</button></div>
+      </AxisDialog>}
       {isBackendProject && selectedNodeId && nodes.find(node => node.id === selectedNodeId) && <PersonMembershipActions
         node={nodes.find(node => node.id === selectedNodeId)!}
         capabilities={serverPerms?.node_permissions?.[selectedNodeId]}
@@ -1041,7 +1063,7 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
               {canMoveNodes ? <label className="axis-origin-field">{lang === 'zh' ? '节点归属' : 'Node origin'}<select value={newNodeOrigin} onChange={event => {
                 const origin = event.target.value as 'project' | 'subordinate'; setNewNodeOrigin(origin);
                 if (origin === 'subordinate' && !newParentId) setNewParentId(nodes.find(n => canAddSubordinate(n.id))?.id || '');
-                if (origin === 'project' && nodes.find(n => n.id === newParentId)?.nodeOrigin === 'subordinate') setNewParentId('');
+                if (origin === 'project' && nodes.find(n => n.id === newParentId)?.nodeOrigin === 'subordinate') setNewParentId(defaultParent);
               }}><option value="project">{lang === 'zh' ? '项目成员' : 'Project member'}</option><option value="subordinate">{lang === 'zh' ? '下级自建' : 'Self-added'}</option></select></label>
                 : <p className="axis-muted">{lang === 'zh' ? '新增人员作为下级自建人员，连接直属上级。' : 'Add as self-added personnel under the direct manager.'}</p>}
               {/* Member Selection Mode Toggle */}
@@ -1094,7 +1116,7 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
                       required
                       value={customName}
                       onChange={e => setCustomName(e.target.value)}
-                      placeholder={lang === 'zh' ? '如: 史蒂夫·乔布斯' : 'e.g. Steve Jobs'}
+                      placeholder={lang === 'zh' ? '例如：林悦' : 'e.g. Alex'}
                       className="w-full p-2 rounded-lg bg-surface dark:bg-surface border border-outline-variant/50 text-sm text-on-surface focus:outline-none focus:border-primary font-medium"
                     />
                   </div>
@@ -1138,8 +1160,8 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
                   className="w-full p-3 rounded-lg bg-surface-container dark:bg-surface border border-outline-variant/50 text-sm font-medium text-on-surface focus:outline-none focus:border-primary"
                 >
                   {/* 非 PM 不能建主干节点，也只能挂到自己负责的子树下（与服务端 ACL 一致） */}
-                  {canMoveNodes && newNodeOrigin === 'project' && (
-                    <option value="">{lang === 'zh' ? '项目终责下的一级负责人' : 'First-level owner under project lead'}</option>
+                  {canMoveNodes && newNodeOrigin === 'project' && !nodes.length && (
+                    <option value="">{lang === 'zh' ? '项目终责（根节点）' : 'Project lead'}</option>
                   )}
                   {nodes.filter(n => canAddSubordinate(n.id) && (newNodeOrigin === 'subordinate' || n.nodeOrigin !== 'subordinate')).map(n => (
                     <option key={n.id} value={n.id}>
@@ -1198,7 +1220,7 @@ export const PeopleAxisView: React.FC<PeopleAxisViewProps> = ({ lang, projectId,
                           : 'bg-surface-container hover:bg-surface-variant text-on-surface-variant'
                       }`}
                     >
-                      <span aria-hidden="true" className={`inline-block w-2 h-2 rounded-full mr-2 ${lvl === 'high' ? 'bg-error' : lvl === 'medium' ? 'bg-[var(--axis-amber)]' : 'bg-outline'}`} />{lvl}
+                      <span aria-hidden="true" className={`inline-block w-2 h-2 rounded-full mr-2 ${lvl === 'high' ? 'bg-error' : lvl === 'medium' ? 'bg-[var(--axis-amber)]' : 'bg-outline'}`} />{lang === 'zh' ? ({ low: '低', medium: '中', high: '高' })[lvl] : lvl}
                     </button>
                   ))}
                 </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Task, Project, Language } from '../../types';
 import { searchKnowledge, KnowledgeChunk } from '../../api/knowledge';
+import { getProjectKnowledgeSpace } from '../../api/projectKnowledge';
 import { listTasks } from '../../api/backend';
 import { mapTask } from '../../api/mappers';
 
@@ -12,6 +13,7 @@ interface GlobalSearchModalProps {
   lang: Language;
   onSelectTask: (task: Task) => void;
   onSelectProject: (project: Project) => void;
+  onSelectKnowledge?: (project: Project, chunk: KnowledgeChunk) => void;
 }
 
 type ResultItem =
@@ -20,10 +22,8 @@ type ResultItem =
   | { type: 'knowledge'; chunk: KnowledgeChunk; project: Project };
 
 const MAX_TASKS = 12;
-const MAX_PROJECTS = 5;
 const MAX_KNOWLEDGE = 6;
-/** 知识检索最多并发查前 N 个项目（「全部项目」时） */
-const MAX_KNOWLEDGE_PROJECTS = 5;
+const SEARCH_CONCURRENCY = 4;
 
 export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   isOpen,
@@ -32,7 +32,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   projects,
   lang,
   onSelectTask,
-  onSelectProject,
+  onSelectProject, onSelectKnowledge,
 }) => {
   const zh = lang === 'zh';
   const [query, setQuery] = useState('');
@@ -105,8 +105,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         (p) =>
           p.name.toLowerCase().includes(q) ||
           (p.description && p.description.toLowerCase().includes(q)),
-      )
-      .slice(0, MAX_PROJECTS);
+      );
   }, [projects, q]);
 
   // 知识检索：防抖 300ms，「全部项目」时并发查前几个项目后按分数合并
@@ -117,23 +116,31 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     }
     const targets = projects
       .filter((p) => Number.isFinite(Number(p.id)) && Number(p.id) > 0)
-      .slice(0, MAX_KNOWLEDGE_PROJECTS);
+      ;
     if (targets.length === 0) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       setSearchingKnowledge(true);
       try {
-        const settled = await Promise.allSettled(
-          targets.map(async (p) => {
-            const items = await searchKnowledge(Number(p.id), query.trim(), 5);
-            return items.map((chunk) => ({ chunk, project: p }));
-          }),
-        );
+        const matches: { chunk: KnowledgeChunk; project: Project }[] = [];
+        for (let start = 0; start < targets.length && !cancelled; start += SEARCH_CONCURRENCY) {
+          await Promise.all(targets.slice(start, start + SEARCH_CONCURRENCY).map(async project => {
+            const id = Number(project.id);
+            const [chunks, catalog] = await Promise.allSettled([
+              searchKnowledge(id, query.trim(), 5), getProjectKnowledgeSpace(id),
+            ]);
+            if (catalog.status === 'fulfilled') {
+              for (const page of catalog.value.pages || []) {
+                if (![page.title, page.body_text].some(value => value.toLowerCase().includes(q))) continue;
+                matches.push({ project, chunk: { chunk_id: page.id, source_type: 'knowledge_page', source_id: page.id,
+                  chunk_text: page.title, score: 1 } });
+              }
+            }
+            if (chunks.status === 'fulfilled') matches.push(...chunks.value.map(chunk => ({chunk, project})));
+          }));
+        }
         if (cancelled) return;
-        const merged = settled
-          .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
-          .sort((a, b) => (b.chunk.score ?? 0) - (a.chunk.score ?? 0))
-          .slice(0, MAX_KNOWLEDGE);
+        const merged = matches.sort((a, b) => (b.chunk.score ?? 0) - (a.chunk.score ?? 0)).slice(0, MAX_KNOWLEDGE);
         setKnowledgeItems(merged);
       } finally {
         if (!cancelled) setSearchingKnowledge(false);
@@ -166,12 +173,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     onClose();
     if (item.type === 'task') onSelectTask(item.task);
     else if (item.type === 'project') onSelectProject(item.project);
-    else onSelectProject(item.project);
+    else onSelectKnowledge?.(item.project, item.chunk);
   };
 
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
