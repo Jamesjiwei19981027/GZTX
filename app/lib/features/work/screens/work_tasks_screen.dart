@@ -548,44 +548,77 @@ class _WorkTasksScreenState extends State<WorkTasksScreen> {
                     : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(
                           AppSpacing.lg,
-                          0,
+                          4,
                           AppSpacing.lg,
                           AppSpacing.xxxl,
                         ),
                         itemCount: visible.length,
-                        separatorBuilder: (_, __) =>
-                            const Divider(height: 0.5, thickness: 0.5),
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
                           final task = visible[index];
+                          final isDark = isDarkMode(context);
+                          final isSelected = _selected.contains(task.id);
                           return Container(
-                            color: _selected.contains(task.id)
-                                ? const Color(0xFFEFF5FF)
-                                : null,
-                            child: WorkTaskTile(
-                              task: task,
-                              onTap: () => _openTask(task),
-                              onToggle:
-                                  _batchMode ? null : () => _toggleTask(task),
-                              showChevron: !_batchMode,
-                              subtitle: Row(
-                                children: [
-                                  if (_batchMode)
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 8),
-                                      child: Icon(
-                                        _selected.contains(task.id)
-                                            ? Icons.check_box
-                                            : Icons.check_box_outline_blank,
-                                        size: 18,
-                                        color: _selected.contains(task.id)
-                                            ? AppColors.primary
-                                            : AppColors.textTertiary,
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? (isDark
+                                      ? AppColors.darkPrimaryLight
+                                      : AppColors.primaryLight)
+                                  : (isDark
+                                      ? AppColors.darkSurface
+                                      : Colors.white),
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.radiusLg),
+                              border: Border.all(
+                                color: isSelected
+                                    ? (isDark
+                                        ? AppColors.darkPrimary
+                                        : AppColors.primary)
+                                    : (isDark
+                                        ? AppColors.darkBorder
+                                        : AppColors.border),
+                                width: isSelected ? 1 : 0.5,
+                              ),
+                              boxShadow: isDark
+                                  ? null
+                                  : const [
+                                      BoxShadow(
+                                        color: Color(0x0A000000),
+                                        blurRadius: 6,
+                                        offset: Offset(0, 1),
                                       ),
+                                    ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.radiusLg),
+                              child: WorkTaskTile(
+                                task: task,
+                                onTap: () => _openTask(task),
+                                onToggle:
+                                    _batchMode ? null : () => _toggleTask(task),
+                                showChevron: !_batchMode,
+                                subtitle: Row(
+                                  children: [
+                                    if (_batchMode)
+                                      Padding(
+                                        padding:
+                                            const EdgeInsets.only(right: 8),
+                                        child: Icon(
+                                          isSelected
+                                              ? Icons.check_box
+                                              : Icons.check_box_outline_blank,
+                                          size: 18,
+                                          color: isSelected
+                                              ? AppColors.primary
+                                              : AppColors.textTertiary,
+                                        ),
+                                      ),
+                                    Expanded(
+                                      child: WorkTaskMeta(task: task),
                                     ),
-                                  Expanded(
-                                    child: WorkTaskMeta(task: task),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           );

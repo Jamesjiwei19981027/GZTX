@@ -425,26 +425,96 @@ class _WorkRootScreenState extends State<WorkRootScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  WorkSection(
-                    title: '重点待办与跟进',
-                    footer: total > 5 ? '显示前 5 项待办，共 $total 项' : null,
-                    padding: EdgeInsets.zero,
-                    child: focus.isEmpty
-                        ? const WorkEmptyHint(text: '暂无待办事项')
-                        : Column(
-                            children: [
-                              for (var i = 0; i < focus.length; i++) ...[
-                                WorkTaskTile(
-                                  task: focus[i],
-                                  onTap: () =>
-                                      _navigate('/work/task/${focus[i].id}'),
-                                  onToggle: () => _toggleTask(focus[i]),
-                                ),
-                                if (i < focus.length - 1)
-                                  const Divider(height: 0.5, thickness: 0.5),
-                              ],
-                            ],
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          '重点待办与跟进',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: isDarkMode(context)
+                                ? AppColors.darkTextPrimary
+                                : AppColors.textPrimary,
                           ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      if (focus.isEmpty)
+                        Container(
+                          decoration: BoxDecoration(
+                            color: isDarkMode(context)
+                                ? AppColors.darkSurface
+                                : Colors.white,
+                            borderRadius:
+                                BorderRadius.circular(AppSpacing.radiusLg),
+                            border: Border.all(
+                              color: isDarkMode(context)
+                                  ? AppColors.darkBorder
+                                  : AppColors.border,
+                              width: 0.5,
+                            ),
+                          ),
+                          child: const WorkEmptyHint(text: '暂无待办事项'),
+                        )
+                      else ...[
+                        for (var i = 0; i < focus.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 8),
+                          Container(
+                            decoration: BoxDecoration(
+                              color: isDarkMode(context)
+                                  ? AppColors.darkSurface
+                                  : Colors.white,
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.radiusLg),
+                              border: Border.all(
+                                color: isDarkMode(context)
+                                    ? AppColors.darkBorder
+                                    : AppColors.border,
+                                width: 0.5,
+                              ),
+                              boxShadow: isDarkMode(context)
+                                  ? null
+                                  : const [
+                                      BoxShadow(
+                                        color: Color(0x0A000000),
+                                        blurRadius: 6,
+                                        offset: Offset(0, 1),
+                                      ),
+                                    ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.radiusLg),
+                              child: WorkTaskTile(
+                                task: focus[i],
+                                onTap: () =>
+                                    _navigate('/work/task/${focus[i].id}'),
+                                onToggle: () => _toggleTask(focus[i]),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                      if (total > 5)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4, top: 8),
+                          child: Text(
+                            '显示前 5 项待办，共 $total 项',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDarkMode(context)
+                                  ? AppColors.darkTextTertiary
+                                  : AppColors.textTertiary,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: AppSpacing.md),
                   _AssistantEntry(

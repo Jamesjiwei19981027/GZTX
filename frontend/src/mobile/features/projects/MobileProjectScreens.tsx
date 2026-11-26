@@ -462,28 +462,134 @@ export const MobileProjectOverviewScreen: React.FC<{
           )}
         </div>
 
-        <section aria-label="项目任务待办" className="p-4 bg-surface-container-lowest dark:bg-surface-container rounded-xl border border-outline-variant dark:border-outline-variant">
-          <div className="flex items-center justify-between gap-2 mb-3"><h2 className="text-base font-medium tabular-nums">项目任务待办 · {tasks.length}</h2>{onNavigateToTasks && <button type="button" onClick={onNavigateToTasks} className="text-xs text-primary dark:text-primary min-h-[44px]">管理任务</button>}</div>
-          {tasksLoading && <p role="status" className="text-sm text-on-surface-variant">正在加载全部项目任务…</p>}
-          {tasksError && <button type="button" onClick={()=>setTaskAttempt(value=>value+1)} className="min-h-[44px] text-sm text-error">{tasksError}，点击重试</button>}
-          {!tasksLoading && !tasksError && !tasks.length && <p className="text-sm text-on-surface-variant py-3">当前项目暂无任务</p>}
-          <div className="divide-y divide-outline-variant dark:divide-outline-variant">
-            {tasks.map(task=><button key={task.id} type="button" onClick={()=>onSelectTask?.(task)} className="w-full min-h-[56px] py-3 flex items-start gap-3 text-left">
-              <AppIcon name={task.status==='Done' ? 'check-circle' : 'work'} size={18} className="mt-1 shrink-0 text-inherit text-inherit" />
-              <span className="min-w-0 flex-1"><span className={`block break-words text-sm font-medium ${task.status==='Done' ? 'ink-done' : ''}`}>{task.title}</span><span className="block text-xs text-on-surface-variant mt-1">{task.assignees?.map(member=>member.name).join('、') || '未分配'}{task.dueDate ? ` · ${task.dueDate}` : ''}</span></span>
-              <span className="text-xs text-on-surface-variant shrink-0">{task.status==='Done' ? '已完成' : task.status==='In Progress' ? '进行中' : '待办'}</span>
-            </button>)}
+        <section aria-label="项目任务待办" className="space-y-3">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <h2 className="text-base font-semibold text-on-surface tabular-nums">项目任务待办 · {tasks.length}</h2>
+            {onNavigateToTasks && (
+              <button type="button" onClick={onNavigateToTasks} className="text-xs font-medium text-primary dark:text-primary min-h-[44px] px-1">
+                管理任务
+              </button>
+            )}
           </div>
+          {tasksLoading && (
+            <div className="p-4 rounded-[14px] bg-white dark:bg-[#1c1c1e] border border-black/[0.06] dark:border-white/[0.08]">
+              <p role="status" className="text-sm text-on-surface-variant">正在加载全部项目任务…</p>
+            </div>
+          )}
+          {tasksError && (
+            <div className="p-4 rounded-[14px] bg-white dark:bg-[#1c1c1e] border border-error/25">
+              <button type="button" onClick={()=>setTaskAttempt(value=>value+1)} className="min-h-[44px] text-sm text-error">{tasksError}，点击重试</button>
+            </div>
+          )}
+          {!tasksLoading && !tasksError && !tasks.length && (
+            <div className="p-6 text-center rounded-[14px] bg-white dark:bg-[#1c1c1e] border border-black/[0.06] dark:border-white/[0.08]">
+              <p className="text-sm text-on-surface-variant">当前项目暂无任务</p>
+            </div>
+          )}
+          {!tasksLoading && !tasksError && tasks.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {tasks.map((task) => {
+                const barClass = task.status === 'Done'
+                  ? 'bg-[#34c759] dark:bg-[#30d158]'
+                  : task.status === 'In Progress'
+                    ? 'bg-[#ff9500] dark:bg-[#ff9f0a]'
+                    : task.priority === 'High'
+                      ? 'bg-[#ff3b30] dark:bg-[#ff453a]'
+                      : 'bg-[#007aff] dark:bg-[#0a84ff]';
+                const statusBadge = task.status === 'Done'
+                  ? { label: '已完成', cls: 'bg-[#34c759]/12 text-[#248a3d] dark:bg-[#30d158]/20 dark:text-[#30d158]' }
+                  : task.status === 'In Progress'
+                    ? { label: '进行中', cls: 'bg-[#ff9500]/14 text-[#c26a00] dark:bg-[#ff9f0a]/20 dark:text-[#ff9f0a]' }
+                    : { label: '待办', cls: 'bg-[#007aff]/10 text-[#007aff] dark:bg-[#0a84ff]/20 dark:text-[#64d2ff]' };
+                return (
+                  <button
+                    key={task.id}
+                    type="button"
+                    onClick={() => onSelectTask?.(task)}
+                    className="w-full min-h-[72px] p-3.5 rounded-[14px] bg-white dark:bg-[#1c1c1e] border border-black/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:border-primary/40 hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] active:scale-[0.99] transition-all flex items-start gap-3 text-left"
+                  >
+                    <span aria-hidden="true" className={`w-1 self-stretch min-h-[38px] rounded-full shrink-0 ${barClass}`} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-start justify-between gap-2">
+                        <span className={`block break-words text-[15px] font-semibold leading-snug text-on-surface ${task.status === 'Done' ? 'ink-done opacity-65' : ''}`}>
+                          {task.title}
+                        </span>
+                        <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 tabular-nums ${statusBadge.cls}`}>
+                          {statusBadge.label}
+                        </span>
+                      </span>
+                      <span className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant mt-2">
+                        <span className="inline-flex items-center gap-1">
+                          <AppIcon name={task.status === 'Done' ? 'check-circle' : 'work'} size={13} className="text-outline" />
+                          {task.assignees?.map((member) => member.name).join('、') || '未分配'}
+                        </span>
+                        {task.dueDate && (
+                          <>
+                            <span className="opacity-40">·</span>
+                            <span className="tabular-nums">{task.dueDate}</span>
+                          </>
+                        )}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
-        <section aria-label="项目任务看板" className="p-4 bg-surface-container-lowest dark:bg-surface-container rounded-xl border border-outline-variant dark:border-outline-variant">
-          <div className="flex items-center justify-between gap-2 mb-3"><h2 className="text-base font-medium tabular-nums">任务看板</h2>{onNavigateToKanban && <button type="button" onClick={onNavigateToKanban} className="text-xs text-primary dark:text-primary min-h-[44px]">管理看板</button>}</div>
-          {tasksLoading ? <p className="text-sm text-on-surface-variant">正在加载看板…</p> : tasksError ? <p className="text-sm text-error">{tasksError}</p> : <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {(['To Do','In Progress','Done'] as const).map(status=><div key={status} className="min-w-0 rounded-xl bg-surface-container-lowest dark:bg-surface-container p-3">
-              <h3 className="text-xs font-medium text-on-surface-variant dark:text-outline mb-2 tabular-nums">{status==='Done' ? '已完成' : status==='In Progress' ? '进行中' : '待办'} · {tasks.filter(task=>task.status===status).length}</h3>
-              <div className="space-y-2">{tasks.filter(task=>task.status===status).map(task=><button key={task.id} type="button" onClick={()=>onSelectTask?.(task)} className="w-full min-h-[48px] py-3 border-b border-outline-variant text-left break-words text-sm"><span className={task.status === 'Done' ? 'ink-done' : ''}>{task.title}</span></button>)}</div>
-              {!tasks.some(task=>task.status===status) && <p className="text-xs text-outline py-2">暂无任务</p>}
-            </div>)}
-          </div>}
+        <section aria-label="项目任务看板" className="p-4 bg-white dark:bg-[#1c1c1e] rounded-[16px] border border-black/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h2 className="text-base font-semibold text-on-surface tabular-nums">任务看板</h2>
+            {onNavigateToKanban && (
+              <button type="button" onClick={onNavigateToKanban} className="text-xs font-medium text-primary dark:text-primary min-h-[44px]">
+                管理看板
+              </button>
+            )}
+          </div>
+          {tasksLoading ? (
+            <p className="text-sm text-on-surface-variant">正在加载看板…</p>
+          ) : tasksError ? (
+            <p className="text-sm text-error">{tasksError}</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {([
+                { status: 'To Do' as const, label: '待办', dot: 'bg-[#007aff] dark:bg-[#0a84ff]' },
+                { status: 'In Progress' as const, label: '进行中', dot: 'bg-[#ff9500] dark:bg-[#ff9f0a]' },
+                { status: 'Done' as const, label: '已完成', dot: 'bg-[#34c759] dark:bg-[#30d158]' },
+              ]).map((col) => {
+                const colTasks = tasks.filter((task) => task.status === col.status);
+                return (
+                  <div key={col.status} className="min-w-0 rounded-[14px] bg-[#f2f2f7] dark:bg-[#2c2c2e]/70 p-3">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant mb-2.5 px-0.5 tabular-nums">
+                      <span aria-hidden="true" className={`w-2 h-2 rounded-full ${col.dot}`} />
+                      <span>{col.label} · {colTasks.length}</span>
+                    </h3>
+                    <div className="space-y-2">
+                      {colTasks.map((task) => (
+                        <button
+                          key={task.id}
+                          type="button"
+                          onClick={() => onSelectTask?.(task)}
+                          className="w-full min-h-[54px] p-3 rounded-[11px] bg-white dark:bg-[#1c1c1e] border border-black/[0.06] dark:border-white/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-primary/40 text-left transition-all"
+                        >
+                          <span className={`block break-words text-sm font-medium text-on-surface ${task.status === 'Done' ? 'ink-done opacity-65' : ''}`}>
+                            {task.title}
+                          </span>
+                          {(task.assignees?.length || task.dueDate) && (
+                            <span className="block text-[11px] text-on-surface-variant mt-1.5 truncate tabular-nums">
+                              {task.assignees?.map((member) => member.name).join('、') || '未分配'}
+                              {task.dueDate ? ` · ${task.dueDate}` : ''}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                    {!colTasks.length && <p className="text-xs text-outline py-3 text-center">暂无任务</p>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
         {/* 核心业务快速入口 */}
         <MobileListGroup title="协同导航">

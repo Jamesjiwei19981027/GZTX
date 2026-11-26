@@ -281,11 +281,11 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
         data-testid="task-row"
         data-task-id={task.id}
         onClick={() => onSelectTask(task)}
-        className={`list-row-cv group flex items-center justify-between py-4 border-b transition-ink-colors cursor-pointer ${
+        className={`list-row-cv group flex items-center justify-between px-4 py-3.5 rounded-[14px] border shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition-all cursor-pointer ${
           isDone
-            ? 'border-surface-variant dark:border-outline-variant opacity-75 bg-surface-container-lowest/50'
-            : 'border-surface-variant dark:border-outline-variant hover:border-primary/50'
-        } ${isHighlighted ? 'ring-2 ring-primary/60' : ''} ${isSelected ? 'bg-primary/5 border-primary/40' : ''}`}
+            ? 'border-black/[0.05] dark:border-white/[0.06] opacity-75 bg-white/75 dark:bg-[#1c1c1e]/60'
+            : 'border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#1c1c1e] hover:border-primary/40 hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)]'
+        } ${isHighlighted ? 'ring-2 ring-primary/60' : ''} ${isSelected ? '!bg-primary/6 !border-primary/45' : ''}`}
       >
         {/* Left: Select checkbox (hover / selection mode) + completion toggle + info */}
         <div className="flex items-center gap-3 min-w-0">

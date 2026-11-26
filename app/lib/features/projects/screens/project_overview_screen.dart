@@ -449,22 +449,42 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
   }
 
   Widget _buildTasksSection() {
-    return SectionCard(
-      title: '项目任务待办 · ${_tasks.length}',
-      trailing: InlineTextButton(
-        label: '管理任务',
-        onPressed: () => _openProjectScoped('work-tasks'),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_tasksTruncated) ...[
-            _buildTruncatedNotice(what: '任务'),
-            const SizedBox(height: AppSpacing.sm),
-          ],
-          _buildTaskBody(),
+    final isDark = isDarkMode(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '项目任务待办 · ${_tasks.length}',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: isDark
+                        ? AppColors.darkTextPrimary
+                        : AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              InlineTextButton(
+                label: '管理任务',
+                onPressed: () => _openProjectScoped('work-tasks'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (_tasksTruncated) ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: AppSpacing.sm),
+            child: _buildTruncatedNotice(what: '任务'),
+          ),
         ],
-      ),
+        _buildTaskBody(),
+      ],
     );
   }
 
@@ -479,20 +499,37 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
   }
 
   Widget _buildTaskBody() {
+    final isDark = isDarkMode(context);
     if (_tasksLoading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
-        child: Text(
+      return Container(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkSurface : Colors.white,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+          border: Border.all(
+            color: isDark ? AppColors.darkBorder : AppColors.border,
+            width: 0.5,
+          ),
+        ),
+        child: const Text(
           '正在加载全部项目任务…',
           style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
         ),
       );
     }
     if (_tasksError != null) {
-      return InkWell(
-        onTap: () => _loadTasks(_loadSeq),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      return Container(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkSurface : Colors.white,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+          border: Border.all(
+            color: AppColors.danger.withValues(alpha: 0.35),
+            width: 0.5,
+          ),
+        ),
+        child: InkWell(
+          onTap: () => _loadTasks(_loadSeq),
           child: Text(
             '${projectErrorMessage(_tasksError!)}，点击重试',
             style: const TextStyle(fontSize: 13, color: AppColors.danger),
@@ -501,9 +538,18 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
       );
     }
     if (_tasks.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
-        child: Text(
+      return Container(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkSurface : Colors.white,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+          border: Border.all(
+            color: isDark ? AppColors.darkBorder : AppColors.border,
+            width: 0.5,
+          ),
+        ),
+        child: const Text(
           '当前项目暂无任务',
           style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
         ),
@@ -512,13 +558,7 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
     return Column(
       children: [
         for (var index = 0; index < _tasks.length; index++) ...[
-          if (index > 0)
-            Divider(
-              height: 1,
-              color: isDarkMode(context)
-                  ? AppColors.darkBorder
-                  : AppColors.borderLight,
-            ),
+          if (index > 0) const SizedBox(height: 10),
           _TaskRow(
             task: _tasks[index],
             onTap: () => context.pushNamed('work-task-detail',
@@ -562,7 +602,7 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
                     for (final column in columns) ...[
                       _buildKanbanColumn(column.$1, column.$2),
                       if (column != columns.last)
-                        const SizedBox(height: AppSpacing.sm),
+                        const SizedBox(height: AppSpacing.md),
                     ],
                     if (_tasksTruncated) ...[
                       const SizedBox(height: AppSpacing.sm),
@@ -577,28 +617,47 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
     final isDark = isDarkMode(context);
     final items =
         _tasks.where((task) => task.status == status).toList(growable: false);
+    final dotColor = switch (status) {
+      ProjectTask.statusDone =>
+        isDark ? AppColors.darkSuccess : AppColors.success,
+      ProjectTask.statusInProgress =>
+        isDark ? AppColors.darkWarning : AppColors.warning,
+      _ => isDark ? AppColors.darkPrimary : AppColors.primary,
+    };
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        border: Border(
-            top: BorderSide(
-                color: isDark ? AppColors.darkBorder : AppColors.border)),
+        color: isDark ? AppColors.darkSurfaceVariant : AppColors.background,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '$label · ${items.length}',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: isDark
-                  ? AppColors.darkTextSecondary
-                  : AppColors.textSecondary,
-            ),
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '$label · ${items.length}',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: isDark
+                      ? AppColors.darkTextSecondary
+                      : AppColors.textSecondary,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: AppSpacing.sm),
           if (items.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: AppSpacing.xs),
@@ -608,40 +667,70 @@ class _ProjectOverviewScreenState extends State<ProjectOverviewScreen> {
               ),
             )
           else
-            for (final task in items)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.xs),
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              Material(
+                color: isDark ? AppColors.darkSurface : Colors.white,
+                borderRadius: BorderRadius.circular(11),
+                clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: () => context.pushNamed('work-task-detail',
-                      pathParameters: {'id': '${task.id}'}),
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                      pathParameters: {'id': '${items[i].id}'}),
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                      vertical: AppSpacing.sm,
+                      horizontal: 12,
+                      vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      border: Border(
-                          bottom: BorderSide(
-                              color: isDark
-                                  ? AppColors.darkBorder
-                                  : AppColors.border)),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: isDark ? AppColors.darkBorder : AppColors.border,
+                        width: 0.5,
+                      ),
                     ),
-                    child: Text(
-                      task.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: completedTitleStyle(
-                          isDark: isDark,
-                          completed: task.isDone,
-                          base: TextStyle(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          items[i].title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: completedTitleStyle(
+                            isDark: isDark,
+                            completed: items[i].isDone,
+                            base: TextStyle(
                               fontSize: 14,
-                              color: Theme.of(context).colorScheme.onSurface)),
+                              fontWeight: FontWeight.w500,
+                              color: isDark
+                                  ? AppColors.darkTextPrimary
+                                  : AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (items[i].assigneeSummary.isNotEmpty ||
+                            apiDateToLocalKey(items[i].dueDate).isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            apiDateToLocalKey(items[i].dueDate).isEmpty
+                                ? items[i].assigneeSummary
+                                : '${items[i].assigneeSummary} · ${apiDateToLocalKey(items[i].dueDate)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark
+                                  ? AppColors.darkTextTertiary
+                                  : AppColors.textTertiary,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ),
               ),
+            ],
         ],
       ),
     );
@@ -698,65 +787,150 @@ class _TaskRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = isDarkMode(context);
     final dueLabel = apiDateToLocalKey(task.dueDate);
     final subtitle = dueLabel.isEmpty
         ? task.assigneeSummary
         : '${task.assigneeSummary} · $dueLabel';
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: AppIcon(
-                task.isDone ? 'check-circle' : 'work',
-                size: 18,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    final (accent, badgeFg, badgeBg) = switch (task.status) {
+      ProjectTask.statusDone => (
+          isDark ? AppColors.darkSuccess : AppColors.success,
+          isDark ? AppColors.darkSuccess : const Color(0xFF248A3D),
+          (isDark ? AppColors.darkSuccess : AppColors.success)
+              .withValues(alpha: isDark ? 0.2 : 0.12),
+        ),
+      ProjectTask.statusInProgress => (
+          isDark ? AppColors.darkWarning : AppColors.warning,
+          isDark ? AppColors.darkWarning : const Color(0xFFC26A00),
+          (isDark ? AppColors.darkWarning : AppColors.warning)
+              .withValues(alpha: isDark ? 0.2 : 0.14),
+        ),
+      _ => (
+          isDark ? AppColors.darkPrimary : AppColors.primary,
+          isDark ? AppColors.darkPrimary : AppColors.primary,
+          (isDark ? AppColors.darkPrimary : AppColors.primary)
+              .withValues(alpha: isDark ? 0.2 : 0.10),
+        ),
+    };
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkSurface : Colors.white,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorder : AppColors.border,
+          width: 0.5,
+        ),
+        boxShadow: isDark
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x0A000000),
+                  blurRadius: 6,
+                  offset: Offset(0, 1),
+                ),
+              ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    task.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: completedTitleStyle(
-                      isDark: isDarkMode(context),
-                      completed: task.isDone,
-                      base: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: isDarkMode(context)
-                            ? AppColors.darkTextPrimary
-                            : AppColors.textPrimary,
-                      ),
+                  Container(
+                    width: 4,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(99),
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.xxs),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textTertiary,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                task.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: completedTitleStyle(
+                                  isDark: isDark,
+                                  completed: task.isDone,
+                                  base: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark
+                                        ? AppColors.darkTextPrimary
+                                        : AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: badgeBg,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                task.statusLabel,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: badgeFg,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            AppIcon(
+                              task.isDone ? 'check-circle' : 'work',
+                              size: 13,
+                              color: isDark
+                                  ? AppColors.darkTextTertiary
+                                  : AppColors.textTertiary,
+                            ),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isDark
+                                      ? AppColors.darkTextSecondary
+                                      : AppColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: AppSpacing.sm),
-            Text(
-              task.statusLabel,
-              style:
-                  const TextStyle(fontSize: 12, color: AppColors.textTertiary),
-            ),
-          ],
+          ),
         ),
       ),
     );

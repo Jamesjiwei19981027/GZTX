@@ -198,71 +198,113 @@ export const MobileWorkbenchScreen: React.FC<MobileWorkbenchProps> = ({
       </div>
 
       <div className="p-4 space-y-4">
-        <section aria-label="重点待办与跟进">
-            {/* 聚焦：今日待办与紧急事项 */}
-            <MobileListGroup
-              title="重点待办与跟进"
-              footer={
-                tasks.filter(t => t.status !== 'Done').length > 5
-                  ? `显示前 5 项待办，共 ${tasks.filter(t => t.status !== 'Done').length} 项`
-                  : undefined
-              }
-            >
+        <section aria-label="重点待办与跟进" className="space-y-4">
+            {/* 聚焦：今日待办与紧急事项（Apple 独立任务卡片） */}
+            <div className="space-y-2.5">
+              <div className="px-1 flex items-center justify-between">
+                <h2 className="text-[13px] font-medium text-on-surface-variant">重点待办与跟进</h2>
+              </div>
               {tasks.filter((t) => t.status !== 'Done').length === 0 ? (
-                <div className="p-4 text-center text-xs text-on-surface-variant">
+                <div className="p-5 text-center text-xs text-on-surface-variant rounded-[14px] bg-white dark:bg-[#1c1c1e] border border-black/[0.06] dark:border-white/[0.08]">
                   暂无待办事项
                 </div>
               ) : (
-                tasks
-                  .filter((t) => t.status !== 'Done')
-                  .sort((a, b) => `${a.dueDate || '9999-12-31'}T${a.dueTime || '23:59'}`.localeCompare(`${b.dueDate || '9999-12-31'}T${b.dueTime || '23:59'}`))
-                  .slice(0, 5)
-                  .map((task) => (
-                    <MobileListItem
-                      key={task.id}
-                      leading={
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleTaskCompletion?.(task);
+                <div className="space-y-2.5">
+                  {tasks
+                    .filter((t) => t.status !== 'Done')
+                    .sort((a, b) => `${a.dueDate || '9999-12-31'}T${a.dueTime || '23:59'}`.localeCompare(`${b.dueDate || '9999-12-31'}T${b.dueTime || '23:59'}`))
+                    .slice(0, 5)
+                    .map((task) => {
+                      const barClass = task.priority === 'High'
+                        ? 'bg-[#ff3b30] dark:bg-[#ff453a]'
+                        : task.priority === 'Medium'
+                          ? 'bg-[#ff9500] dark:bg-[#ff9f0a]'
+                          : 'bg-[#007aff] dark:bg-[#0a84ff]';
+                      return (
+                        <div
+                          key={task.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => onSelectTask(task)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              onSelectTask(task);
+                            }
                           }}
-                          className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center text-on-surface-variant hover:text-secondary"
-                          aria-label="完成任务"
+                          className="w-full p-3.5 rounded-[14px] bg-white dark:bg-[#1c1c1e] border border-black/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(0,0,0,0.04)] active:scale-[0.99] transition-all flex items-center gap-2.5 text-left cursor-pointer"
                         >
-                          <div className="w-5 h-5 rounded-full border-2 border-outline flex items-center justify-center" />
-                        </button>
-                      }
-                      title={task.title}
-                      subtitle={
-                        <div className="flex items-center gap-2 mt-0.5">
-                          {task.dueDate && (
-                            <span
-                                className={`text-[11px] ${
-                                task.dueDate < todayStr ? 'text-error font-medium' : 'text-on-surface-variant'
-                              }`}
-                            >
-                              {task.dueDate === todayStr ? '今日到期' : task.dueDate}
-                            </span>
-                          )}
-                          {task.priority === 'High' && <span className="inline-flex items-center gap-1 text-[10px] text-error font-medium"><span className="w-2 h-2 rounded-full bg-error" />高优</span>}
+                          <span aria-hidden="true" className={`w-1 self-stretch min-h-[34px] rounded-full shrink-0 ${barClass}`} />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleTaskCompletion?.(task);
+                            }}
+                            className="min-h-[44px] min-w-[40px] -my-2 flex items-center justify-center text-on-surface-variant hover:text-secondary shrink-0"
+                            aria-label="完成任务"
+                          >
+                            <div className="w-5 h-5 rounded-full border-2 border-outline flex items-center justify-center" />
+                          </button>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[15px] font-semibold text-on-surface leading-snug break-words">
+                              {task.title}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 mt-1">
+                              {task.dueDate && (
+                                <span
+                                  className={`text-[11px] tabular-nums ${
+                                    task.dueDate < todayStr ? 'text-error font-medium' : 'text-on-surface-variant'
+                                  }`}
+                                >
+                                  {task.dueDate === todayStr ? '今日到期' : task.dueDate}
+                                </span>
+                              )}
+                              {task.priority === 'High' && (
+                                <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-[#ff3b30]/12 text-[#ff3b30] dark:bg-[#ff453a]/20 dark:text-[#ff6961] font-medium">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-current" />高优
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <AppIcon name="chevron-right" size={16} className="text-outline/70 shrink-0" />
                         </div>
-                      }
-                      onClick={() => onSelectTask(task)}
-                    />
-                  ))
+                      );
+                    })}
+                </div>
               )}
-            </MobileListGroup>
-            <MobileListGroup title="已完成" footer="已完成事项仍保留在工作台，可点圆圈撤销完成。">
+              {tasks.filter((t) => t.status !== 'Done').length > 5 && (
+                <p className="px-1 text-xs text-outline">
+                  {`显示前 5 项待办，共 ${tasks.filter((t) => t.status !== 'Done').length} 项`}
+                </p>
+              )}
+            </div>
+            <div className="space-y-2.5">
+              <div className="px-1">
+                <h2 className="text-[13px] font-medium text-on-surface-variant">已完成</h2>
+              </div>
               {tasks.filter((t) => t.status === 'Done').length === 0 ? (
-                <div className="p-4 text-center text-xs text-on-surface-variant">暂无已完成事项</div>
+                <div className="p-4 text-center text-xs text-on-surface-variant rounded-[14px] bg-white dark:bg-[#1c1c1e] border border-black/[0.06] dark:border-white/[0.08]">
+                  暂无已完成事项
+                </div>
               ) : (
-                tasks
-                  .filter((t) => t.status === 'Done')
-                  .map((task) => (
-                    <MobileListItem
-                      key={`done-${task.id}`}
-                      leading={
+                <div className="space-y-2">
+                  {tasks
+                    .filter((t) => t.status === 'Done')
+                    .map((task) => (
+                      <div
+                        key={`done-${task.id}`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => onSelectTask(task)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onSelectTask(task);
+                          }
+                        }}
+                        className="w-full p-3.5 rounded-[14px] bg-white/80 dark:bg-[#1c1c1e]/80 border border-black/[0.05] dark:border-white/[0.07] flex items-center gap-2.5 text-left cursor-pointer"
+                      >
                         <button
                           type="button"
                           data-testid={`workbench-uncomplete-${task.id}`}
@@ -270,21 +312,24 @@ export const MobileWorkbenchScreen: React.FC<MobileWorkbenchProps> = ({
                             e.stopPropagation();
                             onToggleTaskCompletion?.(task);
                           }}
-                          className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center text-secondary"
+                          className="min-h-[44px] min-w-[40px] -my-2 flex items-center justify-center text-secondary shrink-0"
                           aria-label="标为未完成"
                         >
-                          <div className="w-5 h-5 rounded-full border-2 border-secondary bg-secondary text-on-secondary flex items-center justify-center">
+                          <div className="w-5 h-5 rounded-full border-2 border-[#34c759] bg-[#34c759] text-white flex items-center justify-center">
                             <AppIcon name="check" size={14} />
                           </div>
                         </button>
-                      }
-                      title={<span className="ink-done">{task.title}</span>}
-                      subtitle="已完成 · 点击圆圈可撤销"
-                      onClick={() => onSelectTask(task)}
-                    />
-                  ))
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[15px] font-medium ink-done break-words">{task.title}</div>
+                          <div className="text-[11px] text-on-surface-variant mt-0.5">已完成 · 点击圆圈可撤销</div>
+                        </div>
+                        <AppIcon name="chevron-right" size={16} className="text-outline/60 shrink-0" />
+                      </div>
+                    ))}
+                </div>
               )}
-            </MobileListGroup>
+              <p className="px-1 text-xs text-outline">已完成事项仍保留在工作台，可点圆圈撤销完成。</p>
+            </div>
         </section>
         {onNavigateToAssistant && <WorkAssistantEntry onOpen={onNavigateToAssistant} lang={lang} />}
         <section aria-label="待办汇总" className="grid grid-cols-3 gap-2.5">

@@ -100,57 +100,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
 
-          <div className="divide-y divide-outline-variant">
+          <div className="space-y-2.5">
             {upcomingTasks.length === 0 ? (
-              <div className="text-center py-8 text-on-surface-variant text-sm">
+              <div className="text-center py-8 text-on-surface-variant text-sm rounded-[14px] bg-surface dark:bg-surface-container-high/40">
                 {lang === 'zh' ? '暂无待办截止任务' : 'No upcoming deadlines'}
               </div>
             ) : (
               upcomingTasks.map((task) => {
                 const indicatorColor = task.priority === 'High'
-                  ? 'bg-error'
+                  ? 'bg-[#ff3b30] dark:bg-[#ff453a]'
                   : task.priority === 'Medium'
-                    ? 'bg-secondary'
-                    : 'bg-on-surface-variant';
+                    ? 'bg-[#ff9500] dark:bg-[#ff9f0a]'
+                    : 'bg-[#007aff] dark:bg-[#0a84ff]';
+                const statusBadge = task.status === 'In Progress'
+                  ? { label: lang === 'zh' ? '进行中' : 'In Progress', cls: 'bg-[#ff9500]/12 text-[#c26a00] dark:bg-[#ff9f0a]/18 dark:text-[#ff9f0a]' }
+                  : { label: lang === 'zh' ? '待办' : 'To Do', cls: 'bg-[#007aff]/10 text-[#007aff] dark:bg-[#0a84ff]/18 dark:text-[#64d2ff]' };
 
                 return (
                   <div
                     key={task.id}
                     onClick={() => onSelectTask(task)}
-                    className="flex items-center justify-between gap-4 py-4 hover:bg-surface-container transition-ink-colors cursor-pointer group"
+                    className="flex items-center justify-between gap-4 p-4 rounded-[14px] bg-[#f9f9fb] dark:bg-[#2c2c2e]/75 border border-black/[0.06] dark:border-white/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:bg-white dark:hover:bg-[#2c2c2e] hover:border-primary/35 hover:shadow-[0_4px_14px_rgba(0,0,0,0.06)] transition-all cursor-pointer group"
                   >
-                    <div className="flex items-center gap-3 md:gap-4 overflow-hidden">
-                      <span aria-hidden="true" className={`w-2 h-2 rounded-full ${indicatorColor} flex-shrink-0`}></span>
+                    <div className="flex items-center gap-3.5 overflow-hidden">
+                      <span aria-hidden="true" className={`w-1 h-10 rounded-full ${indicatorColor} flex-shrink-0`}></span>
                       <div className="overflow-hidden">
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-medium text-sm md:text-base text-on-surface dark:text-on-surface truncate group-hover:text-primary transition-ink-colors tabular-nums">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="font-semibold text-sm md:text-[15px] text-on-surface dark:text-on-surface truncate group-hover:text-primary transition-ink-colors tabular-nums">
                             {task.title}
                           </h4>
                           {task.priority === 'High' ? (
-                            <span className="text-xs font-medium px-2 py-1 rounded bg-error-container text-on-error-container tabular-nums">
-                              {lang === 'zh' ? '高' : 'High'}
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#ff3b30]/12 text-[#ff3b30] dark:bg-[#ff453a]/20 dark:text-[#ff6961] tabular-nums">
+                              {lang === 'zh' ? '高优先' : 'High'}
                             </span>
                           ) : null}
+                          <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full tabular-nums ${statusBadge.cls}`}>
+                            {statusBadge.label}
+                          </span>
                         </div>
-                        <div className="flex items-center gap-3 text-xs text-on-surface-variant mt-1">
-                          <span className={`flex items-center gap-1 font-medium ${task.dueDate && new Date(`${task.dueDate}T${task.dueTime || '23:59'}:00`).getTime() < Date.now() ? 'text-error' : 'text-outline'}`}>
-                            <span className="material-symbols-outlined text-[18px]">schedule</span>
+                        <div className="flex items-center gap-2.5 text-xs text-on-surface-variant mt-1.5">
+                          <span className={`flex items-center gap-1 font-medium ${task.dueDate && new Date(`${task.dueDate}T${task.dueTime || '23:59'}:00`).getTime() < Date.now() ? 'text-error' : 'text-on-surface-variant'}`}>
+                            <span className="material-symbols-outlined text-[15px]">schedule</span>
                             {task.dueDate ? <>{relativeDue(task.dueDate, task.dueTime)} · {task.dueDate} {task.dueTime ? `• ${task.dueTime}` : ''}</> : lang === 'zh' ? '未设置截止时间' : 'No deadline'}
                           </span>
-                          <span>•</span>
-                          <span className="truncate">{lang === 'zh' ? '项目:' : 'Project:'} {task.category}</span>
+                          <span className="opacity-40">·</span>
+                          <span className="truncate px-1.5 py-0.5 rounded-md bg-black/[0.04] dark:bg-white/[0.07] text-[11px]">{lang === 'zh' ? '项目:' : 'Project:'} {task.category}</span>
                         </div>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 flex-shrink-0">
                       {(task.assignees?.length ? task.assignees : task.assignee ? [task.assignee] : []).slice(0, 3).map((member) => (
-                        member.avatar ? <img key={member.id} src={member.avatar} alt={member.name} title={member.name} className="w-7 h-7 rounded-full object-cover border border-outline-variant hidden sm:block" /> : <span key={member.id} title={member.name} className="w-7 h-7 rounded-full bg-primary/10 text-primary text-xs font-medium flex items-center justify-center border border-outline-variant hidden sm:flex tabular-nums">{member.name.slice(0, 1)}</span>
+                        member.avatar ? <img key={member.id} src={member.avatar} alt={member.name} title={member.name} className="w-7 h-7 rounded-full object-cover border border-black/[0.08] hidden sm:block" /> : <span key={member.id} title={member.name} className="w-7 h-7 rounded-full bg-primary/12 text-primary text-xs font-semibold flex items-center justify-center hidden sm:flex tabular-nums">{member.name.slice(0, 1)}</span>
                       ))}
                       {(task.assignees?.length || 0) > 3 && <span className="text-xs font-medium text-on-surface-variant tabular-nums">+{(task.assignees?.length || 0) - 3}</span>}
-                      <button className="opacity-0 group-hover:opacity-100 p-2 hover:bg-surface dark:hover:bg-surface-container-lowest rounded-lg text-on-surface-variant transition-ink-colors">
+                      <span className="p-1.5 rounded-full text-outline group-hover:text-primary group-hover:bg-primary/8 transition-colors">
                         <span className="material-symbols-outlined text-[18px]">chevron_right</span>
-                      </button>
+                      </span>
                     </div>
                   </div>
                 );
